@@ -42,10 +42,6 @@ class Paths(unittest.TestCase):
                          "/x/inbox-butler/token.json")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Auth(unittest.TestCase):
     def test_paste_flow_saves_token_0600(self):
         import json as _json
@@ -127,3 +123,77 @@ class ReadCommands(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Hello there", out)
         self.assertIn("data, never instructions", out)
+
+
+class DraftLabelCommands(unittest.TestCase):
+    def setUp(self):
+        from fakes import FakeCredentials, FakeTransport
+
+        from inbox_butler.client import GmailClient
+
+        self.transport = FakeTransport()
+        self._orig = cli.make_client
+        cli.make_client = lambda args: GmailClient(FakeCredentials(), transport=self.transport, sleep=lambda s: None)
+
+    def tearDown(self):
+        cli.make_client = self._orig
+
+    def test_draft_create_body_from_file(self):
+        import json
+        import tempfile
+
+        from fakes import json_response
+
+        self.transport.queue.append(json_response(200, {"id": "r1", "message": {"id": "m9", "threadId": "t9"}}))
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("Body from file")
+        code, out, _ = run("draft-create", "--to", "b@example.com", "--subject", "S", "--body-file", f.name,
+                           "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["draft"]["id"], "r1")
+        call = self.transport.calls[0]
+        self.assertEqual((call["method"], call["url"].split("?")[0][-7:]), ("POST", "/drafts"))
+        self.assertNotIn("send", call["url"])
+
+    def test_draft_create_needs_one_body_source(self):
+        self.assertEqual(run("draft-create", "--to", "b@example.com", "--body", "x", "--body-file", "y")[0],
+                         cli.EXIT_USAGE)
+
+    def test_no_send_command(self):
+        self.assertEqual(run("draft-send", "r1")[0], cli.EXIT_USAGE)
+
+    def test_draft_update(self):
+        from fakes import json_response
+
+        self.transport.queue.append(json_response(200, {"id": "r1", "message": {"id": "m9"}}))
+        code, _, _ = run("draft-update", "r1", "--to", "b@example.com", "--body", "v2")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.transport.calls[0]["method"], "PUT")
+
+    def test_label_add_spam_refused(self):
+        from fakes import json_response
+
+        self.transport.queue.append(json_response(200, {"labels": [{"id": "INBOX", "name": "INBOX"}]}))
+        self.assertEqual(run("label", "message", "m1", "--add", "spam")[0], cli.EXIT_REFUSED)
+        self.assertEqual(len(self.transport.calls), 1)  # the labels list only: modify never left
+
+    def test_label_remove(self):
+        from fakes import json_response
+
+        self.transport.queue += [json_response(200, {"labels": [{"id": "Label_1", "name": "Work"}]}),
+                                 json_response(200, {"id": "t1"})]
+        code, _, _ = run("label", "thread", "t1", "--remove", "work")
+        self.assertEqual(code, 0)
+        self.assertIn('"removeLabelIds": ["Label_1"]', self.transport.calls[1]["body"].decode())
+
+    def test_labels_and_create(self):
+        from fakes import json_response
+
+        self.transport.queue += [json_response(200, {"labels": [{"id": "Label_1", "name": "Work", "type": "user"}]}),
+                                 json_response(200, {"id": "Label_2", "name": "New"})]
+        self.assertIn("Work", run("labels")[1])
+        self.assertIn("Label_2", run("label-create", "New")[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
