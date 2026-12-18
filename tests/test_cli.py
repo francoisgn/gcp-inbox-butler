@@ -116,6 +116,19 @@ class ReadCommands(unittest.TestCase):
         self.assertIn("m1", out)
         self.assertIn("Hi", out)
 
+    def test_page_token(self):
+        import json
+
+        from fakes import json_response
+        self.transport.queue[0] = json_response(200, {"messages": [{"id": "m1", "threadId": "t1"}],
+                                                      "nextPageToken": "p2"})
+        code, out, _ = run("search", "x", "--page-token", "p1")
+        self.assertEqual(code, 0)
+        self.assertIn("pageToken=p1", self.transport.calls[0]["url"])
+        self.assertIn("--page-token p2", out)
+        self.transport.queue[:] = [json_response(200, {"messages": [], "nextPageToken": "p3"})]
+        self.assertEqual(json.loads(run("search", "x", "--json")[1])["nextPageToken"], "p3")
+
     def test_max_bounds(self):
         self.assertEqual(run("search", "x", "--max", "0")[0], cli.EXIT_USAGE)
 

@@ -150,17 +150,28 @@ class Mailbox:
 
     def search(self, query: str, max_results: int = 10, ids_only: bool = False,
                page_token: str | None = None) -> list[dict]:
+        return self.search_page(query, max_results, ids_only, page_token)["results"]
+
+    def search_page(self, query: str, max_results: int = 10, ids_only: bool = False,
+                    page_token: str | None = None) -> dict:
+        """One page of results, and ``nextPageToken`` when Gmail has more."""
         if not 1 <= max_results <= MAX_RESULTS:
             raise ValueError(f"max_results must be between 1 and {MAX_RESULTS}")
         params = {"q": query, "maxResults": max_results}
         if page_token:
             params["pageToken"] = page_token
-        found = self.client.request("GET", API_PREFIX + "/messages", params=params).get("messages") or []
+        page = self.client.request("GET", API_PREFIX + "/messages", params=params)
+        found = page.get("messages") or []
         if ids_only:
-            return [{"id": m["id"], "threadId": m.get("threadId")} for m in found]
-        return [_summary(self.client.request(
-            "GET", f"{API_PREFIX}/messages/{_check_id(m['id'], 'message id')}",
-            params={"format": "metadata", "metadataHeaders": list(HEADERS)})) for m in found]
+            results = [{"id": m["id"], "threadId": m.get("threadId")} for m in found]
+        else:
+            results = [_summary(self.client.request(
+                "GET", f"{API_PREFIX}/messages/{_check_id(m['id'], 'message id')}",
+                params={"format": "metadata", "metadataHeaders": list(HEADERS)})) for m in found]
+        out = {"results": results}
+        if page.get("nextPageToken"):
+            out["nextPageToken"] = page["nextPageToken"]
+        return out
 
     def message(self, message_id: str, fmt: str = "plain") -> dict:
         if fmt not in ("plain", "full"):

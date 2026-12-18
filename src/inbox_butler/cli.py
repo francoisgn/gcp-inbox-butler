@@ -126,10 +126,14 @@ def cmd_search(args) -> int:
     if not 1 <= args.max <= 500:
         print("--max must be between 1 and 500", file=sys.stderr)
         return EXIT_USAGE
-    res = Mailbox(make_client(args)).search(args.query, max_results=args.max, ids_only=args.ids_only)
+    page = Mailbox(make_client(args)).search_page(args.query, max_results=args.max, ids_only=args.ids_only,
+                                                  page_token=args.page_token)
+    res = page["results"]
     rows = [f"{r['id']}  {r.get('date', '')[:31]:31}  {r.get('from', '')[:30]:30}  {r.get('subject', '')}"
             if not args.ids_only else f"{r['id']}  thread {r['threadId']}" for r in res]
-    _emit(args, {"results": res}, "\n".join(rows) if rows else "no message")
+    if page.get("nextPageToken"):
+        rows.append(f"more: --page-token {page['nextPageToken']}")
+    _emit(args, page, "\n".join(rows) if rows else "no message")
     return 0
 
 
@@ -277,6 +281,15 @@ def cmd_filters_apply(args) -> int:
     return 0
 
 
+def cmd_mcp(args) -> int:
+    from .mcp_server import Server, default_downloads  # imported on use: nothing heavy for the other commands
+
+    downloads = Path(args.downloads) if args.downloads else default_downloads()
+    Server(lambda: make_client(args), downloads=downloads, filters_path=Path(args.config),
+           secret_paths=_secret_dirs(args)).serve()
+    return 0
+
+
 def cmd_filters_export(args) -> int:
     config, notes = FilterManager(make_client(args)).export()
     for n in notes:
@@ -314,6 +327,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("search", parents=[common], help="search messages (Gmail query syntax)")
     s.add_argument("query")
     s.add_argument("--max", type=int, default=10, help="1 to 500 (default: %(default)s)")
+    s.add_argument("--page-token", help="the token printed after a full page")
     s.add_argument("--ids-only", action="store_true", help="ids only: one request, 5 quota units")
     s.set_defaults(func=cmd_search)
 
@@ -364,6 +378,12 @@ def build_parser() -> argparse.ArgumentParser:
     lm.add_argument("--add", action="append", default=[], help="label name or id (repeatable)")
     lm.add_argument("--remove", action="append", default=[], help="label name or id (repeatable)")
     lm.set_defaults(func=cmd_label)
+
+    mp = sub.add_parser("mcp", help="MCP server over stdio, for agents (no listening port)")
+    mp.add_argument("--downloads", help="attachments are saved into, and draft attachments read from, this directory "
+                    "only (default: $INBOX_BUTLER_DOWNLOADS or ~/inbox-butler-downloads)")
+    mp.add_argument("--config", default=str(default_filters_path()), help="filter config (default: %(default)s)")
+    mp.set_defaults(func=cmd_mcp)
 
     fp = sub.add_parser("filters", help="filters as code (gmailctl's v1alpha3 format, JSON)")
     fsub = fp.add_subparsers(dest="filters_command", required=True)
