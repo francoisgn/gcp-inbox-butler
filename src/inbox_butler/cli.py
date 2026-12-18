@@ -18,7 +18,7 @@ from .client import GmailClient
 from .drafts import Drafts
 from .drafts import refused_path as _refused
 from .errors import AuthError, ConfigError, InboxButlerError, QuotaError
-from .filters import FilterManager, run_tests
+from .filters import FilterManager, excluded_from_tests, run_tests
 from .filters import load as load_filters
 from .labels import Labels
 from .mailbox import Mailbox
