@@ -38,8 +38,8 @@
 
 | Layer | Use | State |
 |---|---|---|
-| Library `inbox_butler` | Every rule: allowlist, OAuth, HTTP client, read, drafts, labels, filters, audit, quota | 🟠 allowlist done, the rest in progress |
-| CLI `inbox-butler` | Scripts, scheduled jobs, humans | ⚪ planned |
+| Library `inbox_butler` | Every rule: allowlist, OAuth, HTTP client, read, drafts, labels, filters, audit, quota | 🟠 allowlist, OAuth and HTTP client done |
+| CLI `inbox-butler` | Scripts, scheduled jobs, humans | 🟠 `auth`, `guard-check` |
 | MCP server (stdio) | Typed tools for agents (`gmail_search`, `gmail_read_thread`, `gmail_create_draft`, `gmail_label`, `gmail_filters_diff`, `gmail_filters_apply`…); no listening port | ⚪ planned |
 
 ## Safety model
@@ -82,8 +82,36 @@ except GuardError as e:
     print(e)                                                  # POST /gmail/v1/users/me/messages/send is not in the allowlist
 ```
 
-OAuth (your own Google Cloud client, token file `0600` outside the repository), the CLI and the MCP server come
-with the next steps of the roadmap.
+### Authorise once (your own OAuth client)
+
+1. In a Google Cloud project of yours: enable the Gmail API, configure the OAuth consent screen, then
+   Credentials → Create OAuth client ID → **Desktop app** → Download JSON.
+2. Save it outside any repository as `~/.config/inbox-butler/credentials.json` (`chmod 600`).
+3. Run the flow ([Google: OAuth for desktop apps](https://developers.google.com/identity/protocols/oauth2/native-app),
+   loopback redirect and PKCE):
+
+```sh
+PYTHONPATH=src python3 -m inbox_butler auth            # opens nothing: prints the address, waits for the redirect
+PYTHONPATH=src python3 -m inbox_butler auth --paste    # headless host (NAS): open the address on any machine,
+                                                       # then paste the address the browser lands on
+```
+
+The token goes to `~/.config/inbox-butler/token.json`, created `0600`; the CLI refuses a token file inside a git
+work tree or readable by others, and refuses a grant that includes full mailbox access. Paths: `--client`,
+`--token`, or `INBOX_BUTLER_HOME`, `INBOX_BUTLER_CLIENT`, `INBOX_BUTLER_TOKEN`.
+
+```sh
+PYTHONPATH=src python3 -m inbox_butler guard-check POST messages/send   # refused (exit 3), nothing sent
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | ok |
+| 1 | error (file, network, Gmail) |
+| 2 | usage |
+| 3 | refused by the guard: nothing was sent |
+| 4 | authorisation expired or revoked: run `auth` again (never retried in a loop) |
+| 5 | quota or rate limit: backed off up to 5 times (1, 2, 4, 8, 16 s), then stopped |
 
 ## Progress
 
@@ -96,7 +124,7 @@ with the next steps of the roadmap.
 ## Roadmap
 
 1. 🟢 Allowlist and refusal tests
-2. ⚪ OAuth (installed-app flow, token file `0600`, refresh) and HTTP client through the guard; clear errors (expired
+2. 🟢 OAuth (installed-app flow, token file `0600`, refresh) and HTTP client through the guard; clear errors (expired
    or revoked token: no retry loop; quota: exponential backoff, then stop)
 3. ⚪ Read: search, thread, message (plain or full), attachment to a given path with its SHA-256
 4. ⚪ Drafts (create, update, reply, attachments) and labels (list, create, add or remove on a message or a thread)

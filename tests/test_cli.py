@@ -1,0 +1,85 @@
+import io
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+from inbox_butler import cli
+
+
+def run(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = cli.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+class GuardCheck(unittest.TestCase):
+    def test_refused(self):
+        code, out, _ = run("guard-check", "POST", "messages/send")
+        self.assertEqual(code, cli.EXIT_REFUSED)
+        self.assertTrue(out.startswith("refused"))
+
+    def test_allowed(self):
+        code, out, _ = run("guard-check", "GET", "messages")
+        self.assertEqual(code, 0)
+        self.assertIn("messages.list", out)
+
+    def test_body_checked(self):
+        code, _, _ = run("guard-check", "POST", "messages/abc/modify", "--body", '{"addLabelIds": ["SPAM"]}')
+        self.assertEqual(code, cli.EXIT_REFUSED)
+
+    def test_full_path_accepted(self):
+        code, _, _ = run("guard-check", "GET", "/gmail/v1/users/me/threads/t1")
+        self.assertEqual(code, 0)
+
+
+class Paths(unittest.TestCase):
+    def test_default_paths_outside_repo(self):
+        env = {"HOME": "/home/u"}
+        self.assertEqual(str(cli.default_token_path(env)), "/home/u/.config/inbox-butler/token.json")
+        self.assertEqual(str(cli.default_client_path(env)), "/home/u/.config/inbox-butler/credentials.json")
+        self.assertEqual(str(cli.default_token_path({"HOME": "/h", "INBOX_BUTLER_TOKEN": "/s/t.json"})), "/s/t.json")
+        self.assertEqual(str(cli.default_token_path({"HOME": "/h", "XDG_CONFIG_HOME": "/x"})),
+                         "/x/inbox-butler/token.json")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class Auth(unittest.TestCase):
+    def test_paste_flow_saves_token_0600(self):
+        import json as _json
+        import os
+        import stat
+        import tempfile
+        import types
+        import urllib.parse
+        from pathlib import Path
+
+        from fakes import FakeTransport, json_response
+
+        from inbox_butler.auth import SCOPES
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "credentials.json").write_text(_json.dumps({"installed": {"client_id": "c", "client_secret": "s"}}))
+            err = io.StringIO()
+
+            def paste(_prompt):
+                url = next(line.strip() for line in err.getvalue().splitlines() if "accounts.google.com" in line)
+                q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+                return f"{q['redirect_uri']}/?state={q['state']}&code=4/xyz"
+
+            t = FakeTransport(json_response(200, {"access_token": "ya29.a", "refresh_token": "1//r",
+                                                  "expires_in": 3600, "scope": " ".join(SCOPES)}))
+            args = types.SimpleNamespace(client=str(root / "credentials.json"), token=str(root / "cfg" / "token.json"),
+                                         paste=True, timeout=1)
+            out = io.StringIO()
+            with redirect_stderr(err), redirect_stdout(out):
+                code = cli.cmd_auth(args, transport=t, input_fn=paste)
+            self.assertEqual(code, 0)
+            self.assertEqual(stat.S_IMODE(os.stat(root / "cfg" / "token.json").st_mode), 0o600)
+            self.assertNotIn("ya29", out.getvalue() + err.getvalue())
+            self.assertNotIn("1//r", out.getvalue() + err.getvalue())
+            form = dict(urllib.parse.parse_qsl(t.calls[0]["body"].decode()))
+            self.assertEqual(form["code"], "4/xyz")
