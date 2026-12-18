@@ -307,7 +307,8 @@ def cmd_mcp(args) -> int:
     from .mcp_server import Server, default_downloads  # imported on use: nothing heavy for the other commands
 
     downloads = Path(args.downloads) if args.downloads else default_downloads()
-    Server(lambda: make_client(args), downloads=downloads, filters_path=Path(args.config)).serve()
+    Server(lambda: make_client(args), downloads=downloads, filters_path=Path(args.config),
+           secret_paths=_secret_dirs(args)).serve()
     return 0
 
 
