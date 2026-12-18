@@ -13,7 +13,9 @@ import sys
 from pathlib import Path
 
 from . import auth, guard
+from .client import GmailClient
 from .errors import AuthError, ConfigError, InboxButlerError, QuotaError
+from .mailbox import Mailbox
 from .transport import urllib_transport
 
 EXIT_ERROR, EXIT_USAGE, EXIT_REFUSED, EXIT_AUTH, EXIT_QUOTA = 1, 2, 3, 4, 5
@@ -85,14 +87,66 @@ def cmd_auth(args, transport=urllib_transport, input_fn=input) -> int:
     return 0
 
 
+def make_client(args) -> GmailClient:
+    creds = auth.Credentials(auth.load_client(Path(args.client)), auth.TokenStore(Path(args.token)), urllib_transport)
+    return GmailClient(creds)
+
+
+def _emit(args, payload: dict, text: str) -> None:
+    if args.json:
+        print(json.dumps({"note": DATA_NOTE, **payload}, ensure_ascii=False, indent=2))
+    else:
+        print(text)
+
+
+def _render(m: dict) -> str:
+    lines = [f"From:    {m['from']}", f"To:      {m['to']}"]
+    if m.get("cc"):
+        lines.append(f"Cc:      {m['cc']}")
+    lines += [f"Date:    {m['date']}", f"Subject: {m['subject']}", f"Id:      {m['id']} (thread {m['threadId']})"]
+    for a in m.get("attachments") or []:
+        lines.append(f"Attach:  {a['name']} ({a['mimeType']}, {a['size']} bytes)")
+    return "\n".join(lines) + "\n\n" + m.get("text", "")
+
+
+def cmd_search(args) -> int:
+    res = Mailbox(make_client(args)).search(args.query, max_results=args.max, ids_only=args.ids_only)
+    rows = [f"{r['id']}  {r.get('date', '')[:31]:31}  {r.get('from', '')[:30]:30}  {r.get('subject', '')}"
+            if not args.ids_only else f"{r['id']}  thread {r['threadId']}" for r in res]
+    _emit(args, {"results": res}, "\n".join(rows) if rows else "no message")
+    return 0
+
+
+def cmd_message(args) -> int:
+    m = Mailbox(make_client(args)).message(args.id, fmt=args.format)
+    _emit(args, {"message": m}, f"[{DATA_NOTE}]\n\n" + _render(m))
+    return 0
+
+
+def cmd_thread(args) -> int:
+    t = Mailbox(make_client(args)).thread(args.id, fmt=args.format)
+    sep = "\n\n" + "─" * 72 + "\n"
+    _emit(args, {"thread": t}, f"[{DATA_NOTE}]\n\n" + sep.join(_render(m) for m in t["messages"]))
+    return 0
+
+
+def cmd_attachment(args) -> int:
+    r = Mailbox(make_client(args)).attachment(args.id, args.name, Path(args.dest), force=args.force)
+    _emit(args, {"attachment": r}, f"ok  {r['path']}  {r['size']} bytes  sha256 {r['sha256']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="inbox-butler", description="Guarded Gmail toolkit: never sends, never deletes. "
                                 + DATA_NOTE)
+    p.add_argument("--client", default=str(default_client_path()), help="OAuth client JSON (default: %(default)s)")
+    p.add_argument("--token", default=str(default_token_path()), help="token file, 0600 (default: %(default)s)")
+    p.add_argument("--json", action="store_true", help="JSON output (for agents and scripts)")
     sub = p.add_subparsers(dest="command", required=True)
+    common = argparse.ArgumentParser(add_help=False)  # --json also accepted after the command
+    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="JSON output")
 
     a = sub.add_parser("auth", help="authorise once with your own OAuth client (Desktop app)")
-    a.add_argument("--client", default=str(default_client_path()), help="OAuth client JSON (default: %(default)s)")
-    a.add_argument("--token", default=str(default_token_path()), help="token file, 0600 (default: %(default)s)")
     a.add_argument("--paste", action="store_true", help="headless host: paste the redirect address instead of "
                    "waiting for the browser")
     a.add_argument("--timeout", type=int, default=300, help="seconds to wait for the browser (default: %(default)s)")
@@ -103,11 +157,34 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("path", help="e.g. messages/send or /gmail/v1/users/me/messages")
     g.add_argument("--body", help="JSON body to check (labels, filter actions)")
     g.set_defaults(func=cmd_guard_check)
+
+    s = sub.add_parser("search", parents=[common], help="search messages (Gmail query syntax)")
+    s.add_argument("query")
+    s.add_argument("--max", type=int, default=10, help="1 to 500 (default: %(default)s)")
+    s.add_argument("--ids-only", action="store_true", help="ids only: one request, 5 quota units")
+    s.set_defaults(func=cmd_search)
+
+    for name, fn, what in (("message", cmd_message, "message"), ("thread", cmd_thread, "thread")):
+        c = sub.add_parser(name, parents=[common], help=f"read a {what}")
+        c.add_argument("id")
+        c.add_argument("--format", choices=("plain", "full"), default="plain",
+                       help="plain: headers and text; full: also the MIME payload (with --json)")
+        c.set_defaults(func=fn)
+
+    at = sub.add_parser("attachment", parents=[common], help="download an attachment, print its SHA-256")
+    at.add_argument("id", help="message id")
+    at.add_argument("name", help="attachment file name, as `message` lists it")
+    at.add_argument("--dest", required=True, help="directory or file path")
+    at.add_argument("--force", action="store_true", help="overwrite an existing file")
+    at.set_defaults(func=cmd_attachment)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if getattr(args, "max", 1) is not None and not 1 <= getattr(args, "max", 1) <= 500:
+        print("--max must be between 1 and 500", file=sys.stderr)
+        return EXIT_USAGE
     try:
         return args.func(args)
     except guard.GuardError as e:
