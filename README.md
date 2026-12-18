@@ -149,7 +149,10 @@ or used as a body. An unknown label name is an error, never created on the fly. 
 Every request leaves a `sent` line in `~/.config/inbox-butler/audit.jsonl` (`--audit`, `$INBOX_BUTLER_AUDIT`)
 before it leaves the process, and a `done` line with its outcome: time, method, path (ids only), guard rule,
 status, attempts, quota units. Never a body, a search query or a token. If the `sent` line cannot be written, the
-request is refused. The file is `0600` in a `0700` directory and rotated once at 5 MB.
+request is refused; if the `done` line cannot be written after Gmail answered, a warning goes to stderr and the
+result is kept. The file is `0600` in a `0700` directory (a symlink in its place is refused), rotated once at 5 MB
+under a lock shared by the CLI and the MCP server. OAuth token requests (Google's token endpoint, not Gmail) are not
+in this log.
 
 ```sh
 inbox-butler quota        # units and requests per method, last minute and last 24 h
@@ -157,7 +160,9 @@ inbox-butler quota        # units and requests per method, last minute and last 
 
 The client keeps to Gmail's 6,000 units per minute per user by waiting before it would go over (costs per method
 from [Google's quota table](https://developers.google.com/workspace/gmail/api/reference/quota): `messages.get` 20,
-or 60 for a full message, `threads.get` 40 or 120…).
+or 60 for a full message, `threads.get` 40 or 120…; every retry counts, an upper estimate). The counter is per
+process: the CLI and the MCP server do not share it, and Gmail's limit also counts your other apps. It can hold a
+request for up to a minute.
 
 ### MCP server (for agents)
 

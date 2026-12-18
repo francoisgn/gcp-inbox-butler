@@ -8,12 +8,18 @@ units, never a body, a search query or a token. The file is ``0600`` in a ``0700
 Quota units per method: https://developers.google.com/workspace/gmail/api/reference/quota (read 2026-12-18):
 ``messages.get``, ``drafts.get`` 20, or 60 with format full, raw or html; ``threads.get`` 40, or 120 with format full;
 Gmail's default format is full. Limit: 6,000 units per minute per user. ``labels.patch`` is not in Google's table:
-counted like ``labels.update`` (5).
+counted like ``labels.update`` (5). Every attempt counts (a retry after 429 or 401 too): an upper estimate.
+
+The counter is per process: the CLI and the MCP server do not share it, and Gmail's per-user limit also counts the
+operator's other apps. It may hold a request for up to 60 s. OAuth token requests (to Google's token endpoint, not
+Gmail) are not in this log.
 """
 
 from __future__ import annotations
 
 import collections
+import contextlib
+import fcntl
 import itertools
 import json
 import os
@@ -58,20 +64,36 @@ class AuditLog:
     def next_id(self) -> str:
         return f"{self._prefix}-{next(self._ids)}"
 
+    def _mkdirs(self) -> None:
+        missing = [p for p in (self.path.parent, *self.path.parent.parents) if not p.exists()]
+        for p in reversed(missing):  # every directory created here is private, not only the last one
+            with contextlib.suppress(FileExistsError):
+                p.mkdir(mode=0o700)
+
     def write(self, event: Mapping[str, Any]) -> None:
         line = json.dumps({"ts": now_iso(), **event}, ensure_ascii=False, separators=(",", ":")) + "\n"
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if self.path.exists() and self.path.stat().st_size + len(line) > self.max_bytes:
-                os.replace(self.path, self.path.with_name(self.path.name + ".1"))
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            self._mkdirs()
+            # one lock for rotation and append: the CLI and the MCP server may write at the same time
+            lock = os.open(self.path.with_name(self.path.name + ".lock"),
+                           os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             try:
-                if not stat.S_ISREG(os.fstat(fd).st_mode):
-                    raise OSError("not a regular file")
-                os.fchmod(fd, 0o600)
-                os.write(fd, line.encode())
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                with contextlib.suppress(FileNotFoundError):
+                    st = os.lstat(self.path)
+                    if stat.S_ISREG(st.st_mode) and st.st_size + len(line) > self.max_bytes:
+                        os.replace(self.path, self.path.with_name(self.path.name + ".1"))
+                # O_NOFOLLOW: a symlink at the path is refused, never written through
+                fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+                try:
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):
+                        raise OSError("not a regular file")
+                    os.fchmod(fd, 0o600)
+                    os.write(fd, line.encode())
+                finally:
+                    os.close(fd)
             finally:
-                os.close(fd)
+                os.close(lock)
         except OSError as e:
             raise InboxButlerError(f"audit log {self.path} not writable ({e.strerror or e}): request refused, "
                                    "nothing sent") from None
@@ -116,27 +138,29 @@ def summary(path: Path, now: datetime | None = None) -> dict:
     now = now or datetime.now(UTC)
     windows = {"last_minute": now - timedelta(minutes=1), "last_24h": now - timedelta(hours=24)}
     out = {k: {"units": 0, "requests": 0, "refused": 0, "by_rule": {}} for k in windows}
-    files = [p for p in (Path(str(path) + ".1"), Path(path)) if p.exists()]
+    files = [p for p in (Path(str(path) + ".1"), Path(path)) if p.is_file()]
     for p in files:
-        for raw in p.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                e = json.loads(raw)
-                ts = datetime.fromisoformat(e["ts"])
-            except (ValueError, KeyError, TypeError):
-                continue
-            if e.get("phase") != "done" and e.get("outcome") != "refused":
-                continue
-            for name, since in windows.items():
-                if ts < since:
-                    continue
-                w = out[name]
-                if e.get("outcome") == "refused":
-                    w["refused"] += 1
-                    continue
-                w["units"] += int(e.get("units") or 0)
-                w["requests"] += 1
-                r = w["by_rule"].setdefault(e.get("rule") or "?", {"requests": 0, "units": 0})
-                r["requests"] += 1
-                r["units"] += int(e.get("units") or 0)
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            for raw in fh:  # streamed: a full log is never held in memory
+                try:
+                    e = json.loads(raw)
+                    ts = datetime.fromisoformat(e["ts"])
+                    if ts.tzinfo is None or (e.get("phase") != "done" and e.get("outcome") != "refused"):
+                        continue
+                    n = int(e.get("units") or 0)
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue  # one bad line never stops the count
+                for name, since in windows.items():
+                    if ts < since:
+                        continue
+                    w = out[name]
+                    if e.get("outcome") == "refused":
+                        w["refused"] += 1
+                        continue
+                    w["units"] += n
+                    w["requests"] += 1
+                    r = w["by_rule"].setdefault(str(e.get("rule") or "?"), {"requests": 0, "units": 0})
+                    r["requests"] += 1
+                    r["units"] += n
     out["limit_per_minute"] = PER_MINUTE_PER_USER
     return out

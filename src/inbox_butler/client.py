@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import random
+import sys
 import time
 import urllib.parse
 from collections.abc import Callable, Mapping
@@ -81,8 +82,9 @@ class GmailClient:
         except guard.GuardError:
             self._record(method, path, None, "refused")
             if self.audit is not None:
-                self.audit.write({"phase": "done", "id": self.audit.next_id(), "method": method,
-                                  "path": path.split("?", 1)[0], "rule": None, "outcome": "refused", "units": 0})
+                self._audit_done({"phase": "done", "id": self.audit.next_id(), "method": method,
+                                  "path": path.split("?", 1)[0][:200], "rule": None, "outcome": "refused",
+                                  "units": 0})
             raise
         path = guard.normalize(path)  # send exactly the path that was checked
         cost = audit_units(rule.name, params)
@@ -92,6 +94,14 @@ class GmailClient:
                               "rule": rule.name})
         self._attempts = 0
         self._cost = cost
+        self._done = False
+        try:
+            return self._send(method, path, rule, params, body, cost)
+        finally:
+            if not self._done:  # an exception before any outcome: still one "done" line per "sent" line
+                self._record(method, path, rule, "aborted")
+
+    def _send(self, method: str, path: str, rule, params, body, cost: int) -> dict:
         url = self.base_url + path
         if params:
             url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, doseq=True)
@@ -142,9 +152,17 @@ class GmailClient:
                                  f"{attempt} backoff(s)")
             raise ApiError(resp.status, reason, message or "request failed")
 
+    def _audit_done(self, event: dict) -> None:
+        """Gmail has answered: a failed "done" line is a warning, never a reason to report a success as failed."""
+        try:
+            self.audit.write(event)
+        except InboxButlerError as e:
+            print(f"warn  audit \"done\" line not written: {e} (the request itself went through)", file=sys.stderr)
+
     def _record(self, method: str, path: str, rule, outcome: str, status: int | None = None) -> None:
+        self._done = True
         if self.audit is not None and rule is not None:
-            self.audit.write({"phase": "done", "id": self._audit_id, "method": method, "path": path,
+            self._audit_done({"phase": "done", "id": self._audit_id, "method": method, "path": path,
                               "rule": rule.name, "outcome": outcome, "status": status, "attempts": self._attempts,
                               "units": self._cost * self._attempts})
         if self.on_request is not None:

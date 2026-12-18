@@ -108,6 +108,47 @@ class Log(unittest.TestCase):
             self.client.request("GET", P + "/labels")
         self.assertEqual(self.transport.calls, [])
 
+    def test_symlink_refused(self):
+        self.path.parent.mkdir(mode=0o700)
+        victim = Path(self.tmp.name) / "victim.txt"
+        victim.write_text("keep")
+        os.chmod(victim, 0o644)
+        self.path.symlink_to(victim)
+        with self.assertRaises(InboxButlerError):
+            self.client.request("GET", P + "/labels")
+        self.assertEqual(self.transport.calls, [])
+        self.assertEqual(victim.read_text(), "keep")
+        self.assertEqual(stat.S_IMODE(victim.stat().st_mode), 0o644)
+
+    def test_done_line_failure_does_not_turn_success_into_failure(self):
+        import io
+        from unittest import mock
+        self.transport.queue.append(json_response(200, {"id": "r1"}))
+        real = A.AuditLog.write
+
+        def failing_done(log, event):
+            if event.get("phase") == "done":
+                raise InboxButlerError("disk full")
+            return real(log, event)
+        err = io.StringIO()
+        with mock.patch.object(A.AuditLog, "write", failing_done), mock.patch("sys.stderr", err):
+            self.assertEqual(self.client.request("POST", P + "/drafts", body={"message": {"raw": "x"}}), {"id": "r1"})
+        self.assertIn("audit", err.getvalue())
+
+    def test_every_sent_line_has_a_done_line(self):
+        def boom():
+            raise RuntimeError("credentials exploded")
+        self.client.credentials.access_token = boom
+        with self.assertRaises(RuntimeError):
+            self.client.request("GET", P + "/labels")
+        sent, done = self.lines()
+        self.assertEqual((done["phase"], done["outcome"], done["id"]), ("done", "aborted", sent["id"]))
+
+    def test_new_parents_are_private(self):
+        deep = Path(self.tmp.name) / "a" / "b" / "audit.jsonl"
+        A.AuditLog(deep).write({"phase": "done"})
+        self.assertEqual(stat.S_IMODE((Path(self.tmp.name) / "a").stat().st_mode), 0o700)
+
     def test_rotation_keeps_one_old_file(self):
         small = A.AuditLog(self.path, max_bytes=300)
         for i in range(20):
@@ -161,6 +202,16 @@ class Counter(unittest.TestCase):
 
 
 class Summary(unittest.TestCase):
+    def test_bad_lines_are_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "audit.jsonl"
+            p.write_text("\n".join([
+                json.dumps({"phase": "done", "units": "abc", "ts": A.now_iso(), "rule": "x"}),
+                json.dumps({"phase": "done", "units": 3, "ts": "2026-12-18T10:00:00", "rule": "x"}),
+                "{not json", json.dumps([1, 2]),
+                json.dumps({"phase": "done", "units": 5, "ts": A.now_iso(), "rule": "messages.list"})]) + "\n")
+            self.assertEqual(A.summary(p)["last_24h"]["units"], 5)
+
     def test_summary_from_log(self):
         with tempfile.TemporaryDirectory() as d:
             log = A.AuditLog(Path(d) / "audit.jsonl")
