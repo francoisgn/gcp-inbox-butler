@@ -1,0 +1,10 @@
+[
+  { "name": "area: guard", "color": "b60205", "axis": "area", "description": "Endpoint allowlist and refusal rules (src/inbox_butler/guard.py)" },
+  { "name": "area: auth", "color": "1d76db", "axis": "area", "description": "OAuth installed-app flow, token file, HTTP client" },
+  { "name": "area: read", "color": "0e8a16", "axis": "area", "description": "Search, threads, messages, attachments" },
+  { "name": "area: drafts", "color": "fbca04", "axis": "area", "description": "Drafts and labels" },
+  { "name": "area: filters", "color": "5319e7", "axis": "area", "description": "Filters as code: format, gmailctl import, diff, test, apply" },
+  { "name": "area: mcp", "color": "d97757", "axis": "area", "description": "MCP server over stdio" },
+  { "name": "area: audit", "color": "6e7681", "axis": "area", "description": "Audit log and quota counter" },
+  { "name": "area: repo", "color": "c5def5", "axis": "area", "description": "README, diagrams, CI, harness" }
+]

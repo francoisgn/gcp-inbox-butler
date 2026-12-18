@@ -1,0 +1,637 @@
+[
+ {
+  "type": "cameraUpdate",
+  "width": 1200,
+  "height": 900,
+  "x": 0,
+  "y": 0
+ },
+ {
+  "type": "text",
+  "id": "title",
+  "x": 40,
+  "y": 20,
+  "text": "The cycle of a change, from intent to lesson",
+  "fontSize": 30
+ },
+ {
+  "type": "text",
+  "id": "subtitle",
+  "x": 40,
+  "y": 64,
+  "text": "eight steps, one loop; a gap is settled at the step where it appears",
+  "fontSize": 18,
+  "strokeColor": "#757575"
+ },
+ {
+  "type": "rectangle",
+  "id": "s1",
+  "x": 40,
+  "y": 170,
+  "width": 270,
+  "height": 130,
+  "strokeWidth": 2,
+  "backgroundColor": "#fff3bf",
+  "fillStyle": "hachure",
+  "strokeColor": "#f08c00",
+  "label": {
+   "text": "1. Intent\nuser story, errors,\ndefinition of done",
+   "fontSize": 20
+  },
+  "roundness": {
+   "type": 3
+  }
+ },
+ {
+  "type": "rectangle",
+  "id": "s2",
+  "x": 350,
+  "y": 170,
+  "width": 270,
+  "height": 130,
+  "strokeWidth": 2,
+  "backgroundColor": "#b2f2bb",
+  "fillStyle": "hachure",
+  "strokeColor": "#2f9e44",
+  "label": {
+   "text": "2. Ready issue\nlabels, duplicates,\ndependencies",
+   "fontSize": 20
+  },
+  "roundness": {
+   "type": 3
+  }
+ },
+ {
+  "type": "rectangle",
+  "id": "s3",
+  "x": 660,
+  "y": 170,
+  "width": 270,
+  "height": 130,
+  "strokeWidth": 2,
+  "backgroundColor": "#a5d8ff",
+  "fillStyle": "hachure",
+  "strokeColor": "#1971c2",
+  "label": {
+   "text": "3. Lot in TDD\n/claim, named agent\nred test, code, green",
+   "fontSize": 20
+  },
+  "roundness": {
+   "type": 3
+  }
+ },
+ {
+  "type": "rectangle",
+  "id": "s4",
+  "x": 970,
+  "y": 170,
+  "width": 270,
+  "height": 130,
+  "strokeWidth": 2,
+  "backgroundColor": "#a5d8ff",
+  "fillStyle": "hachure",
+  "strokeColor": "#1971c2",
+  "label": {
+   "text": "4. Reviews\nlessons, adversarial\nintent, compliance",
+   "fontSize": 20
+  },
+  "roundness": {
+   "type": 3
+  }
+ },
+ {
+  "type": "rectangle",
+  "id": "s5",
+  "x": 970,
+  "y": 470,
+  "width": 270,
+  "height": 130,
+  "strokeWidth": 2,
+  "backgroundColor": "#b2f2bb",
+  "fillStyle": "hachure",
+  "strokeColor": "#2f9e44",
+  "label": {
+   "text": "5. Ready PR\nevery verdict traced,\nledger if kept",
+   "fontSize": 20
+  },
+  "roundness": {
+   "type": 3
+  }
+ },
+ {
+  "type": "rectangle",
+  "id": "s6",
+  "x": 660,
+  "y": 470,
+  "width": 270,
+  "height": 130,
+  "strokeWidth": 2,
+  "backgroundColor": "#ffd8a8",
+  "fillStyle": "hachure",
+  "strokeColor": "#e8590c",
+  "label": {
+   "text": "6. CI and code review\ntests, SAST, SCA,\nsecrets, diff review",
+   "fontSize": 20
+  },
+  "roundness": {
+   "type": 3
+  }
+ },
+ {
+  "type": "rectangle",
+  "id": "s7",
+  "x": 350,
+  "y": 470,
+  "width": 270,
+  "height": 130,
+  "strokeWidth": 2,
+  "backgroundColor": "#b2f2bb",
+  "fillStyle": "hachure",
+  "strokeColor": "#2f9e44",
+  "label": {
+   "text": "7. Merge\nper the project's\npolicy",
+   "fontSize": 20
+  },
+  "roundness": {
+   "type": 3
+  }
+ },
+ {
+  "type": "rectangle",
+  "id": "s8",
+  "x": 40,
+  "y": 470,
+  "width": 270,
+  "height": 130,
+  "strokeWidth": 2,
+  "backgroundColor": "#ffd8a8",
+  "fillStyle": "hachure",
+  "strokeColor": "#e8590c",
+  "label": {
+   "text": "8. Measure\nproblem PRs, effort,\nloops, cost",
+   "fontSize": 20
+  },
+  "roundness": {
+   "type": 3
+  }
+ },
+ {
+  "type": "arrow",
+  "id": "b12",
+  "x": 310,
+  "y": 235,
+  "width": 40,
+  "height": 0,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    40,
+    0
+   ]
+  ],
+  "strokeColor": "#1e1e1e",
+  "strokeWidth": 2,
+  "endArrowhead": "arrow"
+ },
+ {
+  "type": "arrow",
+  "id": "b23",
+  "x": 620,
+  "y": 235,
+  "width": 40,
+  "height": 0,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    40,
+    0
+   ]
+  ],
+  "strokeColor": "#1e1e1e",
+  "strokeWidth": 2,
+  "endArrowhead": "arrow"
+ },
+ {
+  "type": "arrow",
+  "id": "b34",
+  "x": 930,
+  "y": 235,
+  "width": 40,
+  "height": 0,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    40,
+    0
+   ]
+  ],
+  "strokeColor": "#1e1e1e",
+  "strokeWidth": 2,
+  "endArrowhead": "arrow"
+ },
+ {
+  "type": "arrow",
+  "id": "b45",
+  "x": 1105,
+  "y": 300,
+  "width": 0,
+  "height": 170,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    170
+   ]
+  ],
+  "strokeColor": "#1e1e1e",
+  "strokeWidth": 2,
+  "endArrowhead": "arrow"
+ },
+ {
+  "type": "arrow",
+  "id": "b56",
+  "x": 970,
+  "y": 535,
+  "width": 40,
+  "height": 0,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    -40,
+    0
+   ]
+  ],
+  "strokeColor": "#1e1e1e",
+  "strokeWidth": 2,
+  "endArrowhead": "arrow"
+ },
+ {
+  "type": "arrow",
+  "id": "b67",
+  "x": 660,
+  "y": 535,
+  "width": 40,
+  "height": 0,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    -40,
+    0
+   ]
+  ],
+  "strokeColor": "#1e1e1e",
+  "strokeWidth": 2,
+  "endArrowhead": "arrow"
+ },
+ {
+  "type": "arrow",
+  "id": "b78",
+  "x": 350,
+  "y": 535,
+  "width": 40,
+  "height": 0,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    -40,
+    0
+   ]
+  ],
+  "strokeColor": "#1e1e1e",
+  "strokeWidth": 2,
+  "endArrowhead": "arrow"
+ },
+ {
+  "type": "arrow",
+  "id": "b81",
+  "x": 175,
+  "y": 470,
+  "width": 0,
+  "height": 170,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    -170
+   ]
+  ],
+  "strokeColor": "#1e1e1e",
+  "strokeWidth": 2,
+  "endArrowhead": "arrow",
+  "strokeStyle": "dashed",
+  "label": {
+   "text": "lessons",
+   "fontSize": 16
+  }
+ },
+ {
+  "type": "arrow",
+  "id": "loop",
+  "x": 1105,
+  "y": 170,
+  "width": 310,
+  "height": 40,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    -40
+   ],
+   [
+    -310,
+    -40
+   ],
+   [
+    -310,
+    0
+   ]
+  ],
+  "strokeColor": "#1e1e1e",
+  "strokeWidth": 2,
+  "endArrowhead": "arrow",
+  "strokeStyle": "dashed",
+  "label": {
+   "text": "findings: 1 commit per round\nmax 3, a clean round ends it",
+   "fontSize": 16
+  }
+ },
+ {
+  "type": "rectangle",
+  "id": "n2",
+  "x": 350,
+  "y": 330,
+  "width": 270,
+  "height": 90,
+  "strokeWidth": 2,
+  "roundness": {
+   "type": 3
+  },
+  "strokeColor": "#868e96",
+  "strokeStyle": "dashed",
+  "label": {
+   "text": "Missing product decision:\nstatus: needs-decision,\nno coding",
+   "fontSize": 16
+  }
+ },
+ {
+  "type": "arrow",
+  "id": "l2",
+  "x": 485,
+  "y": 300,
+  "width": 0,
+  "height": 30,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    30
+   ]
+  ],
+  "strokeColor": "#868e96",
+  "strokeWidth": 2,
+  "endArrowhead": null,
+  "strokeStyle": "dashed"
+ },
+ {
+  "type": "rectangle",
+  "id": "n3",
+  "x": 660,
+  "y": 330,
+  "width": 270,
+  "height": 90,
+  "strokeWidth": 2,
+  "roundness": {
+   "type": 3
+  },
+  "strokeColor": "#868e96",
+  "strokeStyle": "dashed",
+  "label": {
+   "text": "Test green without\nthe change: refused",
+   "fontSize": 16
+  }
+ },
+ {
+  "type": "arrow",
+  "id": "l3",
+  "x": 795,
+  "y": 300,
+  "width": 0,
+  "height": 30,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    30
+   ]
+  ],
+  "strokeColor": "#868e96",
+  "strokeWidth": 2,
+  "endArrowhead": null,
+  "strokeStyle": "dashed"
+ },
+ {
+  "type": "rectangle",
+  "id": "n6",
+  "x": 660,
+  "y": 640,
+  "width": 270,
+  "height": 90,
+  "strokeWidth": 2,
+  "roundness": {
+   "type": 3
+  },
+  "strokeColor": "#868e96",
+  "strokeStyle": "dashed",
+  "label": {
+   "text": "CI or review loop:\nstop, diagnose, reassign",
+   "fontSize": 16
+  }
+ },
+ {
+  "type": "arrow",
+  "id": "l6",
+  "x": 795,
+  "y": 600,
+  "width": 0,
+  "height": 40,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    40
+   ]
+  ],
+  "strokeColor": "#868e96",
+  "strokeWidth": 2,
+  "endArrowhead": null,
+  "strokeStyle": "dashed"
+ },
+ {
+  "type": "rectangle",
+  "id": "n8",
+  "x": 40,
+  "y": 640,
+  "width": 270,
+  "height": 90,
+  "strokeWidth": 2,
+  "roundness": {
+   "type": 3
+  },
+  "strokeColor": "#868e96",
+  "strokeStyle": "dashed",
+  "label": {
+   "text": "Lesson already known:\ntighten the self-review",
+   "fontSize": 16
+  }
+ },
+ {
+  "type": "arrow",
+  "id": "l8",
+  "x": 175,
+  "y": 600,
+  "width": 0,
+  "height": 40,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    40
+   ]
+  ],
+  "strokeColor": "#868e96",
+  "strokeWidth": 2,
+  "endArrowhead": null,
+  "strokeStyle": "dashed"
+ },
+ {
+  "type": "rectangle",
+  "id": "lg0",
+  "x": 350,
+  "y": 760,
+  "width": 28,
+  "height": 20,
+  "strokeWidth": 2,
+  "roundness": {
+   "type": 3
+  },
+  "backgroundColor": "#fff3bf",
+  "fillStyle": "hachure",
+  "strokeColor": "#f08c00"
+ },
+ {
+  "type": "text",
+  "id": "lgt0",
+  "x": 388,
+  "y": 760,
+  "text": "operator",
+  "fontSize": 16
+ },
+ {
+  "type": "rectangle",
+  "id": "lg1",
+  "x": 491,
+  "y": 760,
+  "width": 28,
+  "height": 20,
+  "strokeWidth": 2,
+  "roundness": {
+   "type": 3
+  },
+  "backgroundColor": "#a5d8ff",
+  "fillStyle": "hachure",
+  "strokeColor": "#1971c2"
+ },
+ {
+  "type": "text",
+  "id": "lgt1",
+  "x": 529,
+  "y": 760,
+  "text": "agent",
+  "fontSize": 16
+ },
+ {
+  "type": "rectangle",
+  "id": "lg2",
+  "x": 607,
+  "y": 760,
+  "width": 28,
+  "height": 20,
+  "strokeWidth": 2,
+  "roundness": {
+   "type": 3
+  },
+  "backgroundColor": "#b2f2bb",
+  "fillStyle": "hachure",
+  "strokeColor": "#2f9e44"
+ },
+ {
+  "type": "text",
+  "id": "lgt2",
+  "x": 645,
+  "y": 760,
+  "text": "repository",
+  "fontSize": 16
+ },
+ {
+  "type": "rectangle",
+  "id": "lg3",
+  "x": 764,
+  "y": 760,
+  "width": 28,
+  "height": 20,
+  "strokeWidth": 2,
+  "roundness": {
+   "type": 3
+  },
+  "backgroundColor": "#ffd8a8",
+  "fillStyle": "hachure",
+  "strokeColor": "#e8590c"
+ },
+ {
+  "type": "text",
+  "id": "lgt3",
+  "x": 802,
+  "y": 760,
+  "text": "automation",
+  "fontSize": 16
+ }
+]

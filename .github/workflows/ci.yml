@@ -1,0 +1,41 @@
+name: CI
+
+# Replays the pre-commit hooks (unit tests, ruff, linters) and scans the full history for secrets.
+# Linux only, a few minutes per run, no secret needed.
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions: {}
+
+# A new push to a PR cancels its previous run; runs on master are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: pre-commit (same hooks as local, unit tests included)
+        run: pipx run pre-commit run --all-files --show-diff-on-failure
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # every commit of every branch and tag
+          persist-credentials: false
+      - name: gitleaks (full history)
+        run: pipx run pre-commit run gitleaks-history --hook-stage manual

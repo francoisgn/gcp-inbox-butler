@@ -1,0 +1,62 @@
+# Hooks run at every commit and replayed by CI (.github/workflows/ci.yml). Versions pinned by tag:
+# same result on every machine, no linter to install by hand. Update: pre-commit autoupdate.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        exclude: ^\.harness/          # vendored harness images
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-toml
+      - id: check-yaml
+      - id: detect-private-key
+      - id: end-of-file-fixer
+        exclude: \.svg$
+      - id: trailing-whitespace
+        exclude: \.svg$
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        exclude: ^\.harness/
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks             # blocks a secret at commit time
+      # Same pinned binary over the whole history of every ref (CI job "secrets"), or by hand:
+      # pre-commit run gitleaks-history --hook-stage manual
+      - id: gitleaks
+        alias: gitleaks-history
+        name: Detect hardcoded secrets (full history)
+        entry: gitleaks git --redact --verbose --log-opts=--all
+        always_run: true
+        stages: [manual]
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint           # GitHub Actions workflows
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.32.0
+    hooks:
+      - id: zizmor               # workflow security: injection, unpinned actions, token scope
+        args: [--offline]
+
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.24.1
+    hooks:
+      - id: markdownlint-cli2    # rules and globs in .markdownlint-cli2.jsonc (rendering breakage only)
+        language_version: 26.13.1
+
+  - repo: local
+    hooks:
+      - id: unittest
+        name: unit tests (stdlib unittest, mocked Gmail API)
+        entry: env PYTHONPATH=src python3 -m unittest discover -s tests
+        language: system
+        files: ^(src|tests)/
+        pass_filenames: false
