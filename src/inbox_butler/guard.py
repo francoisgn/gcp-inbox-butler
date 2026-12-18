@@ -9,8 +9,9 @@ hold for the CLI, the MCP server and any other caller.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Optional
+from typing import Any
 
 API_PREFIX = "/gmail/v1/users/me"
 
@@ -47,14 +48,14 @@ def _filter_ok(body: Mapping[str, Any]) -> None:
 class Rule:
     method: str
     pattern: re.Pattern[str]
-    body_check: Optional[BodyCheck] = None
+    body_check: BodyCheck | None = None
     name: str = ""
 
 
 _ID = r"[A-Za-z0-9_\-]+"
 
 
-def _r(method: str, path: str, name: str, body_check: Optional[BodyCheck] = None) -> Rule:
+def _r(method: str, path: str, name: str, body_check: BodyCheck | None = None) -> Rule:
     return Rule(method, re.compile(rf"^{re.escape(API_PREFIX)}{path}$"), body_check, name)
 
 
@@ -94,7 +95,7 @@ RULES: tuple[Rule, ...] = (
 )
 
 
-def check(method: str, path: str, body: Optional[Mapping[str, Any]] = None) -> Rule:
+def check(method: str, path: str, body: Mapping[str, Any] | None = None) -> Rule:
     """Return the matching rule, or raise :class:`GuardError`.
 
     ``path`` is the URL path without query string, e.g.

@@ -3,3 +3,4 @@ __pycache__/
 .venv/
 token*.json
 credentials*.json
+**/.claude/settings.local.json

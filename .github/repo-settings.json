@@ -1,0 +1,55 @@
+{
+  "$comment": "Repository settings, applied on merge by the `settings` job of harness.yml (secret REPO_ADMIN_TOKEN). Project file: adapt it, then change it by PR, never by hand in Settings. Add the required checks (job names) once the CI is stable: CI-BUDGET.md §4. Merge gate as a required check (opt-in): the `merge-gate` entry of ADOPTION.md › Repository settings \"as code\".",
+  "repository": {
+    "description": "Guarded Gmail toolkit for AI agents: read, attachments, drafts, labels and filters as code. Never sends, never deletes. Library, CLI and MCP server (stdio).",
+    "delete_branch_on_merge": true
+  },
+  "topics": [
+    "gmail",
+    "gmail-api",
+    "mcp",
+    "mcp-server",
+    "ai-agents",
+    "claude",
+    "oauth2",
+    "filters-as-code",
+    "gmailctl",
+    "python",
+    "stdlib",
+    "guardrails"
+  ],
+  "rulesets": [
+    {
+      "name": "protected default branch",
+      "target": "branch",
+      "enforcement": "active",
+      "conditions": {
+        "ref_name": {
+          "include": [
+            "~DEFAULT_BRANCH"
+          ],
+          "exclude": []
+        }
+      },
+      "bypass_actors": [],
+      "rules": [
+        {
+          "type": "deletion"
+        },
+        {
+          "type": "non_fast_forward"
+        },
+        {
+          "type": "pull_request",
+          "parameters": {
+            "required_approving_review_count": 0,
+            "dismiss_stale_reviews_on_push": false,
+            "require_code_owner_review": false,
+            "require_last_push_approval": false,
+            "required_review_thread_resolution": true
+          }
+        }
+      ]
+    }
+  ]
+}
