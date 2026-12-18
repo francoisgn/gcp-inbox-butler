@@ -58,6 +58,14 @@ class Refused(unittest.TestCase):
             check("GET", "/gmail/v1/users/someone@example.com/messages")
         self.assertRefused("GET", "/messages/abc/../../settings")
 
+    def test_control_characters(self):
+        self.assertRefused("GET", "/messages/abc\n")
+        self.assertRefused("GET", "/messages/abc\r\nX-Injected: 1")
+
+    def test_normalize(self):
+        from inbox_butler.guard import normalize
+        self.assertEqual(normalize(P + "/drafts/?x=1"), P + "/drafts")
+
 
 class Allowed(unittest.TestCase):
     def test_reads(self):

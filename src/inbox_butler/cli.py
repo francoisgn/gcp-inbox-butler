@@ -61,17 +61,17 @@ def cmd_auth(args, transport=urllib_transport, input_fn=input) -> int:
     store = auth.TokenStore(Path(args.token))
     verifier, challenge = auth.make_pkce()
     state = secrets.token_urlsafe(24)
+    query = None
     if args.paste:
         redirect_uri = f"http://127.0.0.1:{auth.free_loopback_port()}"
-        query = None
+        print("Open this address in a browser, sign in and allow access:\n\n  "
+              + auth.authorization_url(client, redirect_uri, state, challenge) + "\n", file=sys.stderr)
     else:
-        receiver = auth.LoopbackReceiver()
-        redirect_uri = receiver.redirect_uri
-    url = auth.authorization_url(client, redirect_uri, state, challenge)
-    print("Open this address in a browser, sign in and allow access:\n\n  " + url + "\n", file=sys.stderr)
-    if not args.paste:
-        print(f"Waiting up to {args.timeout}s for the browser to come back to {redirect_uri} …", file=sys.stderr)
-        with receiver:
+        with auth.LoopbackReceiver() as receiver:
+            redirect_uri = receiver.redirect_uri
+            print("Open this address in a browser, sign in and allow access:\n\n  "
+                  + auth.authorization_url(client, redirect_uri, state, challenge) + "\n", file=sys.stderr)
+            print(f"Waiting up to {args.timeout}s for the browser to come back to {redirect_uri} …", file=sys.stderr)
             query = receiver.wait(args.timeout)
         if query is None:
             print("No redirect received (browser on another machine?). Paste the address the browser shows "

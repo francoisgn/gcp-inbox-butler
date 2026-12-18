@@ -135,7 +135,7 @@ def parse_redirect(text: str, expected_state: str) -> str:
     text = text.strip()
     query = urllib.parse.urlsplit(text).query if "://" in text else text.lstrip("/?")
     params = dict(urllib.parse.parse_qsl(query))
-    if params.get("state") != expected_state:
+    if not secrets.compare_digest(params.get("state", ""), expected_state):
         raise AuthError(f"the redirect does not belong to this authorisation (state mismatch); {RERUN}")
     if "error" in params:
         raise AuthError(f"authorisation refused: {params['error']}")
@@ -218,17 +218,20 @@ class TokenStore:
 
     def load(self) -> Token:
         try:
-            st = os.stat(self.path)
+            f = open(self.path, encoding="utf-8")  # noqa: SIM115 (closed by the with below)
         except FileNotFoundError:
             raise AuthError(f"no token at {self.path}: {RERUN.replace('again', 'once')}") from None
-        if stat.S_IMODE(st.st_mode) & 0o077:
-            raise ConfigError(f"refused: {self.path} is readable by others (mode "
-                              f"{stat.S_IMODE(st.st_mode):o}); chmod 600 it")
-        try:
-            data = json.loads(self.path.read_text())
-        except (OSError, ValueError):
-            raise ConfigError(f"token file unreadable: {self.path}; {RERUN}") from None
-        return Token.from_dict(data if isinstance(data, dict) else {})
+        with f:
+            mode = stat.S_IMODE(os.fstat(f.fileno()).st_mode)  # the file actually read, no stat-then-open window
+            if mode & 0o077:
+                raise ConfigError(f"refused: {self.path} is readable by others (mode {mode:o}); chmod 600 it")
+            try:
+                data = json.load(f)
+                if not isinstance(data, dict):
+                    raise TypeError("not an object")
+                return Token.from_dict(data)
+            except (OSError, ValueError, TypeError):
+                raise ConfigError(f"token file unreadable: {self.path}; {RERUN}") from None
 
 
 class Credentials:
@@ -267,7 +270,13 @@ class LoopbackReceiver:
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                outer._query = urllib.parse.urlsplit(self.path).query
+                # Only the first request carrying OAuth parameters counts; the favicon and anything later get a 404.
+                query = urllib.parse.urlsplit(self.path).query
+                params = urllib.parse.parse_qs(query)
+                if outer._got.is_set() or not ({"code", "state", "error"} & params.keys()):
+                    self.send_error(404)
+                    return
+                outer._query = query
                 outer._got.set()
                 body = b"inbox-butler: authorisation received, you can close this tab.\n"
                 self.send_response(200)

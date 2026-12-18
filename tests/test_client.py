@@ -108,6 +108,51 @@ class Errors(unittest.TestCase):
             c.request("GET", P + "/messages")
         self.assertEqual(sleeps, [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0])
 
+    def test_post_not_retried_on_server_error(self):
+        t = FakeTransport(gmail_error(503, "backendError"))
+        c, sleeps = client(t)
+        with self.assertRaises(ApiError):
+            c.request("POST", P + "/drafts", body={"message": {"raw": "x"}})
+        self.assertEqual((sleeps, len(t.calls)), ([], 1))
+
+    def test_post_retried_on_rate_limit(self):
+        t = FakeTransport(gmail_error(429, "rateLimitExceeded"), json_response(200, {"id": "r1"}))
+        c, sleeps = client(t)
+        self.assertEqual(c.request("POST", P + "/drafts", body={"message": {"raw": "x"}}), {"id": "r1"})
+        self.assertEqual(sleeps, [1.0])
+
+    def test_retry_after_honoured_and_capped(self):
+        t = FakeTransport(Response(429, {"Retry-After": "7"}, b"{}"), Response(429, {"Retry-After": "600"}, b"{}"),
+                          json_response(200, {}))
+        c, sleeps = client(t)
+        c.request("GET", P + "/messages")
+        self.assertEqual(sleeps, [7.0, 32.0])
+
+    def test_jitter_within_cap(self):
+        t = FakeTransport(*[gmail_error(503, "backendError")] * 8)
+        sleeps = []
+        c = GmailClient(FakeCredentials(), transport=t, sleep=sleeps.append, jitter=lambda: 0.9, max_retries=7)
+        with self.assertRaises(ApiError):
+            c.request("GET", P + "/messages")
+        self.assertLessEqual(max(sleeps), 32.0)
+
+    def test_any_rate_reason_and_grpc_status(self):
+        body = {"error": {"code": 403, "message": "m", "errors": [{"reason": "other"}, {"reason": "rateLimitExceeded"}]}}
+        grpc = {"error": {"code": 403, "message": "Quota exceeded", "status": "RESOURCE_EXHAUSTED"}}
+        t = FakeTransport(json_response(403, body), json_response(403, grpc), json_response(200, {}))
+        c, sleeps = client(t)
+        c.request("GET", P + "/messages")
+        self.assertEqual(sleeps, [1.0, 2.0])
+
+    def test_sent_url_is_the_checked_path(self):
+        t = FakeTransport(json_response(200, {"id": "r1"}))
+        c, _ = client(t)
+        c.request("POST", P + "/drafts/", body={"message": {"raw": "x"}})
+        self.assertEqual(t.calls[0]["url"], "https://gmail.googleapis.com" + P + "/drafts")
+
+    def test_response_repr_hides_body(self):
+        self.assertNotIn("ya29", repr(Response(200, {}, b'{"access_token": "ya29.x"}')))
+
     def test_daily_limit_stops_at_once(self):
         t = FakeTransport(gmail_error(403, "dailyLimitExceeded", "Daily Limit Exceeded"))
         c, sleeps = client(t)

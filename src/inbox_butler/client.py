@@ -2,8 +2,10 @@
 
 Errors (https://developers.google.com/workspace/gmail/api/guides/handle-errors):
 - 401: one token refresh, one new attempt, then :class:`AuthError` (no loop);
-- 429, 403 ``rateLimitExceeded`` / ``userRateLimitExceeded``, 500/502/503/504: truncated exponential backoff
-  (1, 2, 4… seconds, capped at 32), at most ``max_retries`` times, then :class:`QuotaError` / :class:`ApiError`;
+- 429, 403 ``rateLimitExceeded`` / ``userRateLimitExceeded`` (or status ``RESOURCE_EXHAUSTED``): truncated
+  exponential backoff (1, 2, 4… seconds plus jitter, ``Retry-After`` when given, capped at 32), at most
+  ``max_retries`` times, then :class:`QuotaError` (the request was rejected, so retrying cannot duplicate it);
+- 500/502/503/504: the same backoff for reads (GET) only; a write may already have happened, so it stops at once;
 - 403 ``dailyLimitExceeded``: stop at once (only the daily reset clears it);
 - anything else: :class:`ApiError`, not retried.
 """
@@ -22,22 +24,34 @@ from .errors import ApiError, AuthError, QuotaError
 from .transport import urllib_transport
 
 BASE_URL = "https://gmail.googleapis.com"
-RATE_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
+RATE_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded", "RESOURCE_EXHAUSTED"})
 STOP_REASONS = frozenset({"dailyLimitExceeded"})
 SERVER_ERRORS = frozenset({500, 502, 503, 504})
 MAX_DELAY = 32.0
 
 
-def _error_of(body: bytes) -> tuple[str, str]:
+def _error_of(body: bytes) -> tuple[list[str], str]:
+    """Every reason of a Gmail error body (``errors[].reason`` and the gRPC-style ``status``), and its message."""
     try:
         err = json.loads(body or b"{}").get("error") or {}
     except (ValueError, AttributeError):
-        return "", ""
+        return [], ""
     if not isinstance(err, dict):
-        return str(err), ""
-    reasons = [e.get("reason", "") for e in err.get("errors") or [] if isinstance(e, dict)]
-    reason = reasons[0] if reasons else str(err.get("status") or "")
-    return reason, str(err.get("message") or "")
+        return [str(err)], ""
+    reasons = [str(e.get("reason", "")) for e in err.get("errors") or [] if isinstance(e, dict)]
+    if err.get("status"):
+        reasons.append(str(err["status"]))
+    return [r for r in reasons if r], str(err.get("message") or "")
+
+
+def _retry_after(headers: Mapping[str, str]) -> float | None:
+    for k, v in headers.items():
+        if k.lower() == "retry-after":
+            try:
+                return max(0.0, float(v))
+            except ValueError:
+                return None  # an HTTP date: fall back to the exponential delay
+    return None
 
 
 class GmailClient:
@@ -61,7 +75,8 @@ class GmailClient:
         except guard.GuardError:
             self._record(method, path, None, "refused")
             raise
-        url = self.base_url + path.split("?", 1)[0]
+        path = guard.normalize(path)  # send exactly the path that was checked
+        url = self.base_url + path
         if params:
             url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, doseq=True)
         data = json.dumps(body).encode() if body is not None else None
@@ -75,7 +90,8 @@ class GmailClient:
             if 200 <= resp.status < 300:
                 self._record(method, path, rule, "ok", resp.status)
                 return json.loads(resp.body) if resp.body else {}
-            reason, message = _error_of(resp.body)
+            reasons, message = _error_of(resp.body)
+            reason = next((r for r in reasons if r in STOP_REASONS | RATE_REASONS), reasons[0] if reasons else "")
             if resp.status == 401:
                 if refreshed:
                     self._record(method, path, rule, "auth-error", resp.status)
@@ -87,13 +103,16 @@ class GmailClient:
             if resp.status == 403 and reason in STOP_REASONS:
                 self._record(method, path, rule, "quota", resp.status)
                 raise QuotaError(resp.status, reason, message or "daily limit reached; wait for the reset")
-            retryable = resp.status == 429 or (resp.status == 403 and reason in RATE_REASONS) \
-                or resp.status in SERVER_ERRORS
+            rate_limited = resp.status == 429 or (resp.status == 403 and reason in RATE_REASONS)
+            retryable = rate_limited or (resp.status in SERVER_ERRORS and method == "GET")
             if retryable and attempt < self.max_retries:
-                self.sleep(min(2.0 ** attempt, MAX_DELAY) + self.jitter())
+                wait = _retry_after(resp.headers)
+                if wait is None:
+                    wait = 2.0 ** attempt + self.jitter()
+                self.sleep(min(wait, MAX_DELAY))
                 attempt += 1
                 continue
-            outcome = "quota" if retryable and resp.status not in SERVER_ERRORS else "error"
+            outcome = "quota" if rate_limited else "error"
             self._record(method, path, rule, outcome, resp.status)
             if outcome == "quota":
                 raise QuotaError(resp.status, reason, f"{message or 'rate limited'}; stopped after "

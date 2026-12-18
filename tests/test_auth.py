@@ -4,6 +4,7 @@ import stat
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -136,6 +137,20 @@ class Flow(unittest.TestCase):
             th.join()
         self.assertEqual(auth.parse_redirect(query, "s"), "4/x")
 
+    def test_loopback_ignores_later_requests(self):
+        with LoopbackReceiver() as r:
+            urllib.request.urlopen(r.redirect_uri + "/?code=4/x&state=s", timeout=5).read()
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(r.redirect_uri + "/favicon.ico", timeout=5)
+            self.assertEqual(ctx.exception.code, 404)
+            self.assertEqual(auth.parse_redirect(r.wait(timeout=1), "s"), "4/x")
+
+    def test_loopback_ignores_request_without_oauth_params(self):
+        with LoopbackReceiver() as r:
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(r.redirect_uri + "/favicon.ico", timeout=5)
+            self.assertIsNone(r.wait(timeout=0.2))
+
     def test_loopback_timeout(self):
         with LoopbackReceiver() as r:
             self.assertIsNone(r.wait(timeout=0.2))
@@ -193,6 +208,16 @@ class Store(unittest.TestCase):
             with self.assertRaises(AuthError) as ctx:
                 TokenStore(root / "token.json").load()
             self.assertIn("inbox-butler auth", str(ctx.exception))
+
+    def test_corrupt_token_file_is_config_error(self):
+        d, root = tmpdir()
+        with d:
+            for content in ('{"access_token": "a", "refresh_token": "r", "expiry": "abc"}', "[1, 2]", "not json"):
+                p = root / "token.json"
+                p.write_text(content)
+                os.chmod(p, 0o600)
+                with self.assertRaises((ConfigError, AuthError), msg=content):
+                    TokenStore(p).load()
 
     def test_tolerant_decoding(self):
         d, root = tmpdir()

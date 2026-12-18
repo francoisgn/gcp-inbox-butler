@@ -18,7 +18,7 @@ from .errors import InboxButlerError
 class Response:
     status: int
     headers: dict = field(default_factory=dict)
-    body: bytes = b""
+    body: bytes = field(default=b"", repr=False)  # may hold a token (token endpoint): never shown
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

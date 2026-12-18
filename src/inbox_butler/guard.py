@@ -56,7 +56,7 @@ _ID = r"[A-Za-z0-9_\-]+"
 
 
 def _r(method: str, path: str, name: str, body_check: BodyCheck | None = None) -> Rule:
-    return Rule(method, re.compile(rf"^{re.escape(API_PREFIX)}{path}$"), body_check, name)
+    return Rule(method, re.compile(rf"{re.escape(API_PREFIX)}{path}"), body_check, name)
 
 
 RULES: tuple[Rule, ...] = (
@@ -95,6 +95,11 @@ RULES: tuple[Rule, ...] = (
 )
 
 
+def normalize(path: str) -> str:
+    """The path that is checked, and the only one a client may send: no query string, no trailing slash."""
+    return path.split("?", 1)[0].rstrip("/")
+
+
 def check(method: str, path: str, body: Mapping[str, Any] | None = None) -> Rule:
     """Return the matching rule, or raise :class:`GuardError`.
 
@@ -102,9 +107,9 @@ def check(method: str, path: str, body: Mapping[str, Any] | None = None) -> Rule
     ``/gmail/v1/users/me/messages/abc``.
     """
     method = method.upper()
-    path = path.split("?", 1)[0].rstrip("/")
+    path = normalize(path)
     for rule in RULES:
-        if rule.method == method and rule.pattern.match(path):
+        if rule.method == method and rule.pattern.fullmatch(path):
             if rule.body_check is not None:
                 rule.body_check(body or {})
             return rule
