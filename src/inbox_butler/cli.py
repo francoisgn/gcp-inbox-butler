@@ -13,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import auth, guard
+from . import audit, auth, guard
 from .client import GmailClient
 from .drafts import Drafts
 from .drafts import refused_path as _refused
@@ -37,6 +37,10 @@ def config_dir(env=os.environ) -> Path:
 
 def default_token_path(env=os.environ) -> Path:
     return Path(env["INBOX_BUTLER_TOKEN"]) if env.get("INBOX_BUTLER_TOKEN") else config_dir(env) / "token.json"
+
+
+def default_audit_path(env=os.environ) -> Path:
+    return Path(env["INBOX_BUTLER_AUDIT"]) if env.get("INBOX_BUTLER_AUDIT") else config_dir(env) / "audit.jsonl"
 
 
 def default_filters_path(env=os.environ) -> Path:
@@ -100,9 +104,27 @@ def cmd_auth(args, transport=urllib_transport, input_fn=input) -> int:
     return 0
 
 
+def _client_from(args, credentials) -> GmailClient:
+    """Every client audits (refuses to send if it cannot) and keeps to the per-minute quota."""
+    return GmailClient(credentials, audit=audit.AuditLog(Path(args.audit)), quota=audit.QuotaCounter())
+
+
 def make_client(args) -> GmailClient:
     creds = auth.Credentials(auth.load_client(Path(args.client)), auth.TokenStore(Path(args.token)), urllib_transport)
-    return GmailClient(creds)
+    return _client_from(args, creds)
+
+
+def cmd_quota(args) -> int:
+    s = audit.summary(Path(args.audit))
+    lines = []
+    for window in ("last_minute", "last_24h"):
+        w = s[window]
+        lines.append(f"{window:12} {w['units']:6} units  {w['requests']:4} requests  {w['refused']} refused")
+        for rule, r in sorted(w["by_rule"].items(), key=lambda kv: -kv[1]["units"]):
+            lines.append(f"  {rule:22} {r['units']:6} units  {r['requests']:4} requests")
+    lines.append(f"limit: {s['limit_per_minute']} units per minute per user")
+    _emit(args, {"quota": s}, "\n".join(lines))
+    return 0
 
 
 def _emit(args, payload: dict, text: str) -> None:
@@ -307,6 +329,7 @@ def build_parser() -> argparse.ArgumentParser:
                                 + DATA_NOTE)
     p.add_argument("--client", default=str(default_client_path()), help="OAuth client JSON (default: %(default)s)")
     p.add_argument("--token", default=str(default_token_path()), help="token file, 0600 (default: %(default)s)")
+    p.add_argument("--audit", default=str(default_audit_path()), help="audit log, JSONL, 0600 (default: %(default)s)")
     p.add_argument("--json", action="store_true", help="JSON output (for agents and scripts)")
     sub = p.add_subparsers(dest="command", required=True)
     common = argparse.ArgumentParser(add_help=False)  # --json also accepted after the command
@@ -378,6 +401,9 @@ def build_parser() -> argparse.ArgumentParser:
     lm.add_argument("--add", action="append", default=[], help="label name or id (repeatable)")
     lm.add_argument("--remove", action="append", default=[], help="label name or id (repeatable)")
     lm.set_defaults(func=cmd_label)
+
+    qp = sub.add_parser("quota", parents=[common], help="quota units used (last minute, last 24 h), from the audit log")
+    qp.set_defaults(func=cmd_quota)
 
     mp = sub.add_parser("mcp", help="MCP server over stdio, for agents (no listening port)")
     mp.add_argument("--downloads", help="attachments are saved into, and draft attachments read from, this directory "
