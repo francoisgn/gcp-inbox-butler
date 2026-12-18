@@ -69,6 +69,56 @@ class Build(unittest.TestCase):
             with self.assertRaises(InboxButlerError):
                 build_message(to=["a@example.com"], subject="s", body="b", attachments=[f], max_bytes=100)
 
+    def test_other_line_breaks_refused_cleanly(self):
+        for bad in ("a\x0bb", "a\x0cb", "a\x85b", "a\u2028b", "a\x00b", "a\x1cb"):
+            with self.assertRaises(InboxButlerError, msg=repr(bad)):
+                build_message(to=["a@example.com"], subject=bad, body="b")
+
+    def test_attachment_name_with_newline_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a\nb.pdf"
+            f.write_bytes(b"x")
+            with self.assertRaises(InboxButlerError):
+                build_message(to=["a@example.com"], subject="s", body="b", attachments=[f])
+
+    def test_too_big_checked_before_reading(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "big.bin"
+            f.write_bytes(b"0" * 1024)
+            with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read before size check")), \
+                    self.assertRaises(InboxButlerError):
+                build_message(to=["a@example.com"], subject="s", body="b", attachments=[f], max_bytes=100)
+
+    def test_cap_measured_on_encoded_message(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "x.bin"
+            f.write_bytes(bytes(range(256)) * 400)  # 102,400 bytes: 4/3 says 136,533, MIME says more
+            with self.assertRaises(InboxButlerError):
+                build_message(to=["a@example.com"], subject="s", body="b", attachments=[f], max_bytes=137_000)
+
+    def test_not_a_regular_file(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(InboxButlerError):
+            build_message(to=["a@example.com"], subject="s", body="b", attachments=[Path(d)])
+
+    def test_secret_files_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("token.json", "token-work.json", "credentials.json", "client_secret_123.json"):
+                f = Path(d) / name
+                f.write_text("{}")
+                with self.assertRaises(InboxButlerError, msg=name):
+                    build_message(to=["a@example.com"], subject="s", body="b", attachments=[f])
+            other = Path(d) / "notes.txt"
+            other.write_text("x")
+            with self.assertRaises(InboxButlerError):
+                build_message(to=["a@example.com"], subject="s", body="b", attachments=[other], refuse_under=[Path(d)])
+
+    def test_invalid_addresses_refused(self):
+        for bad in ("bad address", "a@example.com;e@example.com", "", "Bob <b@example.com>, evil@example.com"):
+            with self.assertRaises(InboxButlerError, msg=bad):
+                build_message(to=[bad], subject="s", body="b")
+        self.assertEqual(build_message(to=["Bob <b@example.com>"], subject="s", body="b")["To"], "Bob <b@example.com>")
+
 
 class DraftsTest(unittest.TestCase):
     def test_create(self):
@@ -102,6 +152,39 @@ class DraftsTest(unittest.TestCase):
         Drafts(c).update("r1", to=["a@example.com"], subject="v2", body="new")
         self.assertEqual((t.calls[0]["method"], t.calls[0]["url"]), ("PUT", "https://gmail.googleapis.com" + P + "/drafts/r1"))
         self.assertEqual(json.loads(t.calls[0]["body"])["id"], "r1")
+
+    def test_reply_references_fallback_to_in_reply_to(self):
+        orig = {"id": "m1", "threadId": "t9", "payload": {"headers": [
+            {"name": "From", "value": "a@example.com"}, {"name": "Subject", "value": "S"},
+            {"name": "Message-ID", "value": "<orig@example.com>"}, {"name": "In-Reply-To", "value": "<prev@example.com>"}]}}
+        c, t = mk(json_response(200, orig), json_response(200, {"id": "r2"}))
+        Drafts(c).create(body="x", reply_to="m1")
+        self.assertIn("metadataHeaders=In-Reply-To", t.calls[0]["url"])
+        self.assertEqual(raw_of(t.calls[1])[1]["References"], "<prev@example.com> <orig@example.com>")
+
+    def test_reply_to_first_address_only(self):
+        orig = json.loads(json.dumps(ORIGINAL))
+        orig["payload"]["headers"].append({"name": "Reply-To", "value": "x@example.com, y@example.com"})
+        c, t = mk(json_response(200, orig), json_response(200, {"id": "r2"}))
+        Drafts(c).create(body="x", reply_to="m1")
+        self.assertEqual(raw_of(t.calls[1])[1]["To"], "x@example.com")
+
+    def test_update_requires_subject(self):
+        c, t = mk()
+        with self.assertRaises(InboxButlerError):
+            Drafts(c).update("r1", to=["a@example.com"], body="new")
+        self.assertEqual(t.calls, [])
+
+    def test_update_reply_keeps_thread(self):
+        c, t = mk(json_response(200, ORIGINAL), json_response(200, {"id": "r1"}))
+        Drafts(c).update("r1", body="v2", reply_to="m1")
+        body = json.loads(t.calls[1]["body"])
+        self.assertEqual((body["id"], body["message"]["threadId"]), ("r1", "t9"))
+
+    def test_bcc_kept_in_draft(self):
+        c, t = mk(json_response(200, {"id": "r1"}))
+        Drafts(c).create(to=["a@example.com"], bcc=["b@example.com"], subject="s", body="b")
+        self.assertEqual(raw_of(t.calls[0])[1]["Bcc"], "b@example.com")
 
     def test_no_recipient_refused(self):
         c, _ = mk()
@@ -153,6 +236,17 @@ class LabelsTest(unittest.TestCase):
             with self.assertRaises(GuardError, msg=lab):
                 Labels(c).modify("message", "m1", add=[lab])
             self.assertEqual(len(t.calls), 1, lab)
+
+    def test_resolution_rules(self):
+        labs = {"labels": [{"id": "INBOX", "name": "INBOX"}, {"id": "Label_1", "name": "Label_2"},
+                           {"id": "Label_2", "name": "Work"}, {"id": "Label_3", "name": "dup"},
+                           {"id": "Label_4", "name": "DUP"}]}
+        c, _ = mk(json_response(200, labs))
+        lab = Labels(c)
+        self.assertEqual(lab.resolve("inbox"), "INBOX")
+        self.assertEqual(lab.resolve("Label_2"), "Label_2")  # an id wins over a name
+        with self.assertRaises(InboxButlerError):
+            lab.resolve("dup")
 
     def test_bad_target(self):
         c, _ = mk()

@@ -1,6 +1,7 @@
 import io
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 
 from inbox_butler import cli
 
@@ -166,9 +167,33 @@ class DraftLabelCommands(unittest.TestCase):
         from fakes import json_response
 
         self.transport.queue.append(json_response(200, {"id": "r1", "message": {"id": "m9"}}))
-        code, _, _ = run("draft-update", "r1", "--to", "b@example.com", "--body", "v2")
+        self.assertEqual(run("draft-update", "r1", "--to", "b@example.com", "--body", "v2")[0], cli.EXIT_ERROR)
+        code, _, _ = run("draft-update", "r1", "--to", "b@example.com", "--subject", "S", "--body", "v2")
         self.assertEqual(code, 0)
         self.assertEqual(self.transport.calls[0]["method"], "PUT")
+
+    def test_secret_body_file_refused(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["INBOX_BUTLER_HOME"] = d
+            try:
+                f = Path(d) / "notes.txt"
+                f.write_text("x")
+                code, _, err = run("draft-create", "--to", "b@example.com", "--body-file", str(f))
+                self.assertEqual(code, cli.EXIT_ERROR)
+                self.assertIn("refused", err)
+                code, _, _ = run("draft-create", "--to", "b@example.com", "--attach", str(f))
+                self.assertEqual(code, cli.EXIT_ERROR)
+            finally:
+                del os.environ["INBOX_BUTLER_HOME"]
+        self.assertEqual(self.transport.calls, [])
+
+    def test_drafts_list(self):
+        from fakes import json_response
+
+        self.transport.queue.append(json_response(200, {"drafts": [{"id": "r1", "message": {"id": "m1"}}]}))
+        self.assertIn("r1", run("drafts")[1])
 
     def test_label_add_spam_refused(self):
         from fakes import json_response
@@ -182,7 +207,8 @@ class DraftLabelCommands(unittest.TestCase):
 
         self.transport.queue += [json_response(200, {"labels": [{"id": "Label_1", "name": "Work"}]}),
                                  json_response(200, {"id": "t1"})]
-        code, _, _ = run("label", "thread", "t1", "--remove", "work")
+        code, out, _ = run("label", "thread", "t1", "--remove", "work")
+        self.assertIn("-work", out)
         self.assertEqual(code, 0)
         self.assertIn('"removeLabelIds": ["Label_1"]', self.transport.calls[1]["body"].decode())
 

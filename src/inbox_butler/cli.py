@@ -15,6 +15,7 @@ from pathlib import Path
 from . import auth, guard
 from .client import GmailClient
 from .drafts import Drafts
+from .drafts import refused_path as _refused
 from .errors import AuthError, ConfigError, InboxButlerError, QuotaError
 from .labels import Labels
 from .mailbox import Mailbox
@@ -148,6 +149,8 @@ def _body(args) -> str | None:
     if args.body is not None and args.body_file:
         raise _Usage("give --body or --body-file, not both")
     if args.body_file:
+        if _refused(Path(args.body_file), _secret_dirs(args)):
+            raise InboxButlerError("refused: --body-file is an OAuth token or client file, or in the config directory")
         try:
             return Path(args.body_file).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as e:
@@ -159,21 +162,33 @@ class _Usage(Exception):
     pass
 
 
+def _secret_dirs(args) -> list[Path]:
+    """Never attached nor inlined: the config directory and the token and client files wherever they live."""
+    return [config_dir(), Path(args.token), Path(args.client)]
+
+
 def _draft_kwargs(args) -> dict:
     return {"to": args.to, "cc": args.cc, "bcc": args.bcc, "subject": args.subject, "body": _body(args) or "",
             "attachments": [Path(a) for a in args.attach], "reply_to": args.reply_to}
 
 
 def cmd_draft_create(args) -> int:
-    d = Drafts(make_client(args)).create(**_draft_kwargs(args))
+    d = Drafts(make_client(args), refuse_under=_secret_dirs(args)).create(**_draft_kwargs(args))
     _emit(args, {"draft": d}, f"ok  draft {d.get('id')}  (message {(d.get('message') or {}).get('id')}): "
           "review and send it from Gmail")
     return 0
 
 
 def cmd_draft_update(args) -> int:
-    d = Drafts(make_client(args)).update(args.draft_id, **_draft_kwargs(args))
+    d = Drafts(make_client(args), refuse_under=_secret_dirs(args)).update(args.draft_id, **_draft_kwargs(args))
     _emit(args, {"draft": d}, f"ok  draft {d.get('id')} updated")
+    return 0
+
+
+def cmd_drafts(args) -> int:
+    ds = Drafts(make_client(args)).list(max_results=args.max)
+    rows = [f"{d.get('id')}  message {(d.get('message') or {}).get('id')}" for d in ds]
+    _emit(args, {"drafts": ds}, "\n".join(rows) if rows else "no draft")
     return 0
 
 
@@ -195,7 +210,8 @@ def cmd_label(args) -> int:
     if not args.add and not args.remove:
         raise _Usage("give --add and/or --remove")
     r = Labels(make_client(args)).modify(args.target, args.id, add=args.add, remove=args.remove)
-    _emit(args, {"result": r}, f"ok  {args.target} {args.id}  labels {', '.join(r.get('labelIds') or [])}".rstrip())
+    done = [f"+{x}" for x in args.add] + [f"-{x}" for x in args.remove]
+    _emit(args, {"result": r}, f"ok  {args.target} {args.id}  {' '.join(done)}")
     return 0
 
 
@@ -250,12 +266,17 @@ def build_parser() -> argparse.ArgumentParser:
         d.add_argument("--to", action="append", default=[], help="recipient (repeatable)")
         d.add_argument("--cc", action="append", default=[], help="copy (repeatable)")
         d.add_argument("--bcc", action="append", default=[], help="blind copy (repeatable)")
-        d.add_argument("--subject", help="default with --reply-to: Re: <original subject>")
+        d.add_argument("--subject", help="default with --reply-to: Re: <original subject> (another subject may "
+                       "break Gmail's threading); required by draft-update otherwise")
         d.add_argument("--body", help="plain-text body")
         d.add_argument("--body-file", help="read the body from a UTF-8 file")
         d.add_argument("--attach", action="append", default=[], help="file to attach (repeatable, 25 MB in all)")
         d.add_argument("--reply-to", metavar="MESSAGE_ID", help="reply in the thread of this message")
         d.set_defaults(func=fn)
+
+    dl = sub.add_parser("drafts", parents=[common], help="list drafts (ids)")
+    dl.add_argument("--max", type=int, default=20, choices=range(1, 501), metavar="1..500")
+    dl.set_defaults(func=cmd_drafts)
 
     lb = sub.add_parser("labels", parents=[common], help="list labels")
     lb.set_defaults(func=cmd_labels)

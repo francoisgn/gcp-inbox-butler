@@ -39,7 +39,7 @@
 | Layer | Use | State |
 |---|---|---|
 | Library `inbox_butler` | Every rule: allowlist, OAuth, HTTP client, read, drafts, labels, filters, audit, quota | 🟠 allowlist, OAuth, HTTP client, read, drafts, labels done |
-| CLI `inbox-butler` | Scripts, scheduled jobs, humans | 🟠 `auth`, `guard-check`, `search`, `message`, `thread`, `attachment`, `draft-create`, `draft-update`, `labels`, `label-create`, `label` |
+| CLI `inbox-butler` | Scripts, scheduled jobs, humans | 🟠 `auth`, `guard-check`, `search`, `message`, `thread`, `attachment`, `draft-create`, `draft-update`, `drafts`, `labels`, `label-create`, `label` |
 | MCP server (stdio) | Typed tools for agents (`gmail_search`, `gmail_read_thread`, `gmail_create_draft`, `gmail_label`, `gmail_filters_diff`, `gmail_filters_apply`…); no listening port | ⚪ planned |
 
 ## Safety model
@@ -122,15 +122,18 @@ request (5 quota units instead of 5 + 20 per message).
 ```sh
 inbox-butler draft-create --to b@example.com --subject 'Invoice' --body-file note.txt --attach bill.pdf
 inbox-butler draft-create --reply-to <id> --body 'Thanks, received.'   # same thread, Re:, In-Reply-To, References
-inbox-butler draft-update <draft-id> --to b@example.com --body 'v2'    # replaces the whole draft
+inbox-butler draft-update <draft-id> --to b@example.com --subject 'Invoice' --body 'v2'   # replaces it all
+inbox-butler drafts                                                     # draft ids
 inbox-butler labels                                                     # id, type, name
 inbox-butler label-create 'Receipts/2026'
 inbox-butler label message <id> --add receipts/2026 --remove INBOX      # names or ids, case-insensitive
 ```
 
 There is no send command: a draft is reviewed and sent by a human, from Gmail. Headers are checked for line breaks
-(no header injection), attachments are capped at Gmail's 25 MB per message, and an unknown label name is an error,
-never created on the fly. `--add TRASH` or `--add SPAM` is refused by the guard (exit code 3), whatever the case.
+(no header injection), each `--to`/`--cc`/`--bcc` value is one parsed address, a reply goes to the first address of
+the original's Reply-To or From only, attachments are capped at Gmail's 25 MB on the encoded message (sizes checked
+before anything is read), and OAuth token or client files, or anything in the config directory, are never attached
+or used as a body. An unknown label name is an error, never created on the fly. `--add TRASH` or `--add SPAM` is refused by the guard (exit code 3), whatever the case.
 
 | Exit code | Meaning |
 |---|---|
