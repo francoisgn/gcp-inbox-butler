@@ -10,6 +10,7 @@ import json
 import os
 import secrets
 import sys
+import tempfile
 from pathlib import Path
 
 from . import auth, guard
@@ -17,6 +18,8 @@ from .client import GmailClient
 from .drafts import Drafts
 from .drafts import refused_path as _refused
 from .errors import AuthError, ConfigError, InboxButlerError, QuotaError
+from .filters import FilterManager, run_tests
+from .filters import load as load_filters
 from .labels import Labels
 from .mailbox import Mailbox
 from .transport import urllib_transport
@@ -34,6 +37,10 @@ def config_dir(env=os.environ) -> Path:
 
 def default_token_path(env=os.environ) -> Path:
     return Path(env["INBOX_BUTLER_TOKEN"]) if env.get("INBOX_BUTLER_TOKEN") else config_dir(env) / "token.json"
+
+
+def default_filters_path(env=os.environ) -> Path:
+    return Path(env["INBOX_BUTLER_FILTERS"]) if env.get("INBOX_BUTLER_FILTERS") else config_dir(env) / "filters.json"
 
 
 def default_client_path(env=os.environ) -> Path:
@@ -215,6 +222,71 @@ def cmd_label(args) -> int:
     return 0
 
 
+def _write_private(path: Path, data: dict, force: bool) -> None:
+    """Filter configs hold real addresses: 0600, atomic, never inside a git work tree."""
+    if auth._inside_git_work_tree(path):
+        raise ConfigError(f"refused: {path} is inside a git work tree; a real filter config stays out of repositories")
+    if path.exists() and not force:
+        raise InboxButlerError(f"{path} exists: --force to overwrite")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".filters-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+        os.replace(tmp, path)
+    except OSError as e:
+        Path(tmp).unlink(missing_ok=True)
+        raise InboxButlerError(f"cannot write {path}: {e.strerror or e}") from None
+
+
+def cmd_filters_import(args) -> int:
+    config, notes = load_filters(Path(args.source), drop_refused=args.drop_refused)
+    out = Path(args.config)
+    _write_private(out, config, args.force)
+    for n in notes:
+        print(f"warn  {n}", file=sys.stderr)
+    _emit(args, {"written": str(out), "rules": len(config["rules"]), "dropped": notes},
+          f"ok  {out}  {len(config['rules'])} rule(s), {len(notes)} dropped. Next: `filters diff`")
+    return 0
+
+
+def cmd_filters_test(args) -> int:
+    config, _ = load_filters(Path(args.config))
+    failures = run_tests(config)
+    n = len(config.get("tests") or [])
+    _emit(args, {"tests": n, "failures": failures},
+          "\n".join(failures) + f"\n{len(failures)} failure(s)" if failures else f"ok  {n} test(s)")
+    return EXIT_ERROR if failures else 0
+
+
+def cmd_filters_diff(args) -> int:
+    config, _ = load_filters(Path(args.config))
+    d = FilterManager(make_client(args)).diff(config)
+    _emit(args, {"diff": d.as_dict()}, d.text())
+    return 0
+
+
+def cmd_filters_apply(args) -> int:
+    config, _ = load_filters(Path(args.config))
+    r = FilterManager(make_client(args)).apply(config, args.diff_id)
+    _emit(args, {"applied": r}, f"ok  diff {r['diff']}: {len(r['labels_created'])} label(s) created, "
+          f"{len(r['filters_created'])} filter(s) created, {len(r['filters_deleted'])} deleted")
+    return 0
+
+
+def cmd_filters_export(args) -> int:
+    config, notes = FilterManager(make_client(args)).export()
+    for n in notes:
+        print(f"warn  {n}", file=sys.stderr)
+    if args.out:
+        _write_private(Path(args.out), config, args.force)
+        _emit(args, {"written": args.out, "skipped": notes}, f"ok  {args.out}  {len(config['rules'])} rule(s)")
+    else:
+        print(json.dumps(config, indent=2, ensure_ascii=False))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="inbox-butler", description="Guarded Gmail toolkit: never sends, never deletes. "
                                 + DATA_NOTE)
@@ -290,6 +362,28 @@ def build_parser() -> argparse.ArgumentParser:
     lm.add_argument("--add", action="append", default=[], help="label name or id (repeatable)")
     lm.add_argument("--remove", action="append", default=[], help="label name or id (repeatable)")
     lm.set_defaults(func=cmd_label)
+
+    fp = sub.add_parser("filters", help="filters as code (gmailctl's v1alpha3 format, JSON)")
+    fsub = fp.add_subparsers(dest="filters_command", required=True)
+    cfgarg = argparse.ArgumentParser(add_help=False)
+    cfgarg.add_argument("--config", default=str(default_filters_path()), help="filter config (default: %(default)s)")
+    fi = fsub.add_parser("import", parents=[common, cfgarg], help="import a gmailctl config evaluated to JSON")
+    fi.add_argument("source", help="JSON from `jsonnet config.jsonnet` (gmailctl's config)")
+    fi.add_argument("--drop-refused", action="store_true", help="leave out rules that delete, forward or spam "
+                    "(listed), instead of failing")
+    fi.add_argument("--force", action="store_true", help="overwrite --config")
+    fi.set_defaults(func=cmd_filters_import)
+    ft = fsub.add_parser("test", parents=[common, cfgarg], help="run the config's tests (no network)")
+    ft.set_defaults(func=cmd_filters_test)
+    fd = fsub.add_parser("diff", parents=[common, cfgarg], help="show what apply would change, and the diff id")
+    fd.set_defaults(func=cmd_filters_diff)
+    fa = fsub.add_parser("apply", parents=[common, cfgarg], help="apply a diff already shown, by its id")
+    fa.add_argument("--diff-id", required=True, help="the id printed by `filters diff`")
+    fa.set_defaults(func=cmd_filters_apply)
+    fe = fsub.add_parser("export", parents=[common], help="the mailbox's filters as a config (JSON)")
+    fe.add_argument("--out", help="write here (0600) instead of stdout")
+    fe.add_argument("--force", action="store_true", help="overwrite --out")
+    fe.set_defaults(func=cmd_filters_export)
     return p
 
 
