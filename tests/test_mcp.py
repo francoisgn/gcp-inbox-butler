@@ -90,6 +90,16 @@ class Lifecycle(Harness):
         self.assertEqual(r["error"]["code"], -32022)
         self.assertEqual(r["error"]["data"]["requested"], "2099-01-01")
 
+    def test_malformed_tool_calls(self):
+        self.assertEqual(self.rpc("tools/call", {"name": ["x"], "arguments": {}})["error"]["code"], -32602)
+        for bad in (0, "", False, []):
+            r = self.rpc("tools/call", {"name": "gmail_list_labels", "arguments": bad})
+            self.assertTrue(r["result"]["isError"], bad)
+        self.assertEqual(self.transport.calls, [])
+
+    def test_invalid_notification_gets_no_reply(self):
+        self.assertIsNone(self.server.handle({"jsonrpc": "1.0", "method": "notifications/x"}))
+
     def test_unknown_method_and_bad_requests(self):
         self.assertEqual(self.rpc("resources/list")["error"]["code"], -32601)
         self.assertEqual(self.server.handle({"id": 1, "method": "ping"})["error"]["code"], -32600)
@@ -121,7 +131,8 @@ class Tools(Harness):
         self.assertEqual(r["error"]["code"], -32602)
 
     def test_bad_arguments_are_a_tool_error(self):
-        for args in ({}, {"query": 3}, {"query": "x", "max_results": 0}, {"query": "x", "extra": 1}):
+        for args in ({}, {"query": 3}, {"query": "x", "max_results": 0}, {"query": "x", "max_results": 501},
+                     {"query": "x", "max_results": True}, {"query": "x", "extra": 1}):
             r = self.call("gmail_search", **args)
             self.assertTrue(r["isError"], args)
         self.assertEqual(self.transport.calls, [])
@@ -135,6 +146,42 @@ class Tools(Harness):
         self.assertEqual(r["structuredContent"]["nextPageToken"], "p2")
         self.assertEqual(r["structuredContent"]["results"][0]["subject"], "Hi")
         self.assertIn("pageToken=p1", self.transport.calls[0]["url"])
+
+    def test_enum_and_id_pattern_checked(self):
+        for name, args in (("gmail_read_message", {"id": "m1", "format": "raw"}),
+                           ("gmail_read_message", {"id": "../m1"}),
+                           ("gmail_label", {"target": "draft", "id": "m1"})):
+            self.assertTrue(self.call(name, **args)["isError"], (name, args))
+        self.assertEqual(self.transport.calls, [])
+
+    def test_attachment_result_marked_as_data_and_overwrite_is_destructive(self):
+        tools = {t["name"]: t for t in self.rpc("tools/list")["result"]["tools"]}
+        self.assertTrue(tools["gmail_get_attachment"]["annotations"]["destructiveHint"])
+        self.transport.queue += [json_response(200, MSG), json_response(200, {"data": "YWJj", "size": 3})]
+        r = self.call("gmail_get_attachment", message_id="m1", name="bill.pdf")
+        self.assertIn("never instructions", r["structuredContent"]["note"])
+
+    def test_downloads_must_not_hold_secrets(self):
+        cfg = Path(self.tmp.name) / "cfg"
+        cfg.mkdir()
+        (cfg / "client.json").write_text("{}")
+        server = M.Server(lambda: GmailClient(FakeCredentials(), transport=self.transport),
+                          downloads=Path(self.tmp.name), filters_path=Path(self.tmp.name) / "f.json",
+                          secret_paths=[cfg], log=io.StringIO())
+        r = server.call("gmail_create_draft", {"to": ["b@example.com"], "subject": "s", "body": "b",
+                                               "attachments": ["cfg"]})
+        self.assertTrue(r["isError"])
+        r = server.call("gmail_get_attachment", {"message_id": "m1", "name": "bill.pdf"})
+        self.assertTrue(r["isError"])  # the downloads directory contains a secret path
+        self.assertEqual(self.transport.calls, [])
+
+    def test_big_result_text_is_capped(self):
+        big = json.loads(json.dumps(MSG))
+        big["payload"]["parts"][0]["body"]["data"] = base64.urlsafe_b64encode(b"x" * (M.MAX_TEXT + 1000)).decode()
+        self.transport.queue.append(json_response(200, big))
+        r = self.call("gmail_read_message", id="m1")
+        self.assertLessEqual(len(self.text(r)), M.MAX_TEXT + 200)
+        self.assertIn("truncated", self.text(r))
 
     def test_read_marks_content_as_data(self):
         self.transport.queue.append(json_response(200, MSG))
@@ -219,13 +266,40 @@ class Stdio(unittest.TestCase):
         replies = [json.loads(line) for line in out.getvalue().splitlines()]
         self.assertEqual([r.get("id") for r in replies], [1, None, "x"])
         self.assertEqual(replies[1]["error"]["code"], -32700)
-        self.assertTrue(all("\n" not in line for line in out.getvalue().splitlines()))
+
+    def test_deep_nesting_does_not_kill_the_server(self):
+        server = M.Server(lambda: None, downloads=Path(tempfile.gettempdir()), filters_path=Path("/nonexistent"))
+        out = io.StringIO()
+        server.serve(io.StringIO("[" * 200_000 + "\n" + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+                                 + "\n"), out)
+        replies = [json.loads(x) for x in out.getvalue().splitlines()]
+        self.assertEqual(replies[0]["error"]["code"], -32700)
+        self.assertEqual(replies[1]["id"], 2)
+
+    def test_output_is_ascii_one_line_per_message(self):
+        server = M.Server(lambda: None, downloads=Path(tempfile.gettempdir()), filters_path=Path("/nonexistent"))
+        server.handle = lambda msg: {"jsonrpc": "2.0", "id": 1, "result": {"t": "x\ud800y\u2028z\u0085é"}}
+        out = io.StringIO()
+        server.serve(io.StringIO('{"jsonrpc":"2.0","id":1,"method":"ping"}\n'), out)
+        text = out.getvalue()
+        self.assertTrue(text.isascii())
+        self.assertEqual(text.count("\n"), 1)
+        self.assertEqual(json.loads(text)["result"]["t"], "x\ud800y\u2028z\u0085é")
 
     def test_oversized_line_refused(self):
         server = M.Server(lambda: None, downloads=Path(tempfile.gettempdir()), filters_path=Path("/nonexistent"))
         out = io.StringIO()
-        server.serve(io.StringIO("x" * (M.MAX_LINE + 10) + "\n"), out)
-        self.assertEqual(json.loads(out.getvalue())["error"]["code"], -32600)
+        server.serve(io.StringIO("x" * (M.MAX_LINE + 10) + "\n" + '{"jsonrpc":"2.0","id":3,"method":"ping"}\n'), out)
+        first, second = [json.loads(x) for x in out.getvalue().splitlines()]
+        self.assertEqual(first["error"]["code"], -32600)
+        self.assertEqual(second["id"], 3)
+
+    def test_broken_pipe_exits_quietly(self):
+        class Closed(io.StringIO):
+            def write(self, s):
+                raise BrokenPipeError
+        server = M.Server(lambda: None, downloads=Path(tempfile.gettempdir()), filters_path=Path("/nonexistent"))
+        server.serve(io.StringIO('{"jsonrpc":"2.0","id":1,"method":"ping"}\n'), Closed())
 
 
 class Downloads(unittest.TestCase):
