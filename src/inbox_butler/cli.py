@@ -14,7 +14,10 @@ from pathlib import Path
 
 from . import auth, guard
 from .client import GmailClient
+from .drafts import Drafts
+from .drafts import refused_path as _refused
 from .errors import AuthError, ConfigError, InboxButlerError, QuotaError
+from .labels import Labels
 from .mailbox import Mailbox
 from .transport import urllib_transport
 
@@ -51,6 +54,9 @@ def cmd_guard_check(args) -> int:
             return EXIT_USAGE
     try:
         rule = guard.check(args.method, _full_path(args.path), body)
+    except _Usage as e:
+        print(f"usage  {e}", file=sys.stderr)
+        return EXIT_USAGE
     except guard.GuardError as e:
         print(f"refused  {e}")
         return EXIT_REFUSED
@@ -139,6 +145,76 @@ def cmd_attachment(args) -> int:
     return 0
 
 
+def _body(args) -> str | None:
+    if args.body is not None and args.body_file:
+        raise _Usage("give --body or --body-file, not both")
+    if args.body_file:
+        if _refused(Path(args.body_file), _secret_dirs(args)):
+            raise InboxButlerError("refused: --body-file is an OAuth token or client file, or in the config directory")
+        try:
+            return Path(args.body_file).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            raise InboxButlerError(f"cannot read --body-file: {e}") from None
+    return args.body
+
+
+class _Usage(Exception):
+    pass
+
+
+def _secret_dirs(args) -> list[Path]:
+    """Never attached nor inlined: the config directory and the token and client files wherever they live."""
+    return [config_dir(), Path(args.token), Path(args.client)]
+
+
+def _draft_kwargs(args) -> dict:
+    return {"to": args.to, "cc": args.cc, "bcc": args.bcc, "subject": args.subject, "body": _body(args) or "",
+            "attachments": [Path(a) for a in args.attach], "reply_to": args.reply_to}
+
+
+def cmd_draft_create(args) -> int:
+    d = Drafts(make_client(args), refuse_under=_secret_dirs(args)).create(**_draft_kwargs(args))
+    _emit(args, {"draft": d}, f"ok  draft {d.get('id')}  (message {(d.get('message') or {}).get('id')}): "
+          "review and send it from Gmail")
+    return 0
+
+
+def cmd_draft_update(args) -> int:
+    d = Drafts(make_client(args), refuse_under=_secret_dirs(args)).update(args.draft_id, **_draft_kwargs(args))
+    _emit(args, {"draft": d}, f"ok  draft {d.get('id')} updated")
+    return 0
+
+
+def cmd_drafts(args) -> int:
+    ds = Drafts(make_client(args)).list(max_results=args.max)
+    rows = [f"{d.get('id')}  message {(d.get('message') or {}).get('id')}" for d in ds]
+    _emit(args, {"drafts": ds}, "\n".join(rows) if rows else "no draft")
+    return 0
+
+
+def cmd_labels(args) -> int:
+    labs = Labels(make_client(args)).list()
+    rows = [f"{lab.get('id', ''):24}  {lab.get('type', ''):6}  {lab.get('name', '')}"
+            for lab in sorted(labs, key=lambda x: (x.get("type") != "user", x.get("name", "").lower()))]
+    _emit(args, {"labels": labs}, "\n".join(rows) if rows else "no label")
+    return 0
+
+
+def cmd_label_create(args) -> int:
+    lab = Labels(make_client(args)).create(args.name)
+    _emit(args, {"label": lab}, f"ok  {lab.get('id')}  {lab.get('name')}")
+    return 0
+
+
+def cmd_label(args) -> int:
+    if not args.add and not args.remove:
+        raise _Usage("give --add and/or --remove")
+    r = Labels(make_client(args)).modify(args.target, args.id, add=args.add, remove=args.remove)
+    done = [f"+{x}" for x in args.add] + [f"-{x}" for x in args.remove]
+    _emit(args, {"result": r}, f"ok  {args.target} {args.id}  {' '.join(done)}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="inbox-butler", description="Guarded Gmail toolkit: never sends, never deletes. "
                                 + DATA_NOTE)
@@ -181,13 +257,52 @@ def build_parser() -> argparse.ArgumentParser:
     at.add_argument("--force", action="store_true", help="overwrite an existing file")
     at.add_argument("--part-id", help="choose among attachments with the same name (ids listed on ambiguity)")
     at.set_defaults(func=cmd_attachment)
+
+    for name, fn, what in (("draft-create", cmd_draft_create, "create a draft (never sent: you send it from Gmail)"),
+                           ("draft-update", cmd_draft_update, "replace the content of a draft")):
+        d = sub.add_parser(name, parents=[common], help=what)
+        if name == "draft-update":
+            d.add_argument("draft_id", help="draft id (`r...`)")
+        d.add_argument("--to", action="append", default=[], help="recipient (repeatable)")
+        d.add_argument("--cc", action="append", default=[], help="copy (repeatable)")
+        d.add_argument("--bcc", action="append", default=[], help="blind copy (repeatable)")
+        d.add_argument("--subject", help="default with --reply-to: Re: <original subject> (another subject may "
+                       "break Gmail's threading); required by draft-update otherwise")
+        d.add_argument("--body", help="plain-text body")
+        d.add_argument("--body-file", help="read the body from a UTF-8 file")
+        d.add_argument("--attach", action="append", default=[], help="file to attach (repeatable, 25 MB in all)")
+        d.add_argument("--reply-to", metavar="MESSAGE_ID", help="reply in the thread of this message")
+        d.set_defaults(func=fn)
+
+    dl = sub.add_parser("drafts", parents=[common], help="list drafts (ids)")
+    dl.add_argument("--max", type=int, default=20, choices=range(1, 501), metavar="1..500")
+    dl.set_defaults(func=cmd_drafts)
+
+    lb = sub.add_parser("labels", parents=[common], help="list labels")
+    lb.set_defaults(func=cmd_labels)
+    lc = sub.add_parser("label-create", parents=[common], help="create a label")
+    lc.add_argument("name")
+    lc.set_defaults(func=cmd_label_create)
+    lm = sub.add_parser("label", parents=[common], help="add or remove labels on a message or a thread "
+                        "(TRASH and SPAM refused)")
+    lm.add_argument("target", choices=("message", "thread"))
+    lm.add_argument("id")
+    lm.add_argument("--add", action="append", default=[], help="label name or id (repeatable)")
+    lm.add_argument("--remove", action="append", default=[], help="label name or id (repeatable)")
+    lm.set_defaults(func=cmd_label)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    try:
+        args = build_parser().parse_args(argv)
+    except SystemExit as e:  # usage error or --help: a return code, so callers and tests never see SystemExit
+        return e.code if isinstance(e.code, int) else EXIT_USAGE
     try:
         return args.func(args)
+    except _Usage as e:
+        print(f"usage  {e}", file=sys.stderr)
+        return EXIT_USAGE
     except guard.GuardError as e:
         print(f"refused  {e}", file=sys.stderr)
         return EXIT_REFUSED
