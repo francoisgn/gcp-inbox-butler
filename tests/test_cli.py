@@ -2,6 +2,7 @@ import io
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import ClassVar
 
 from inbox_butler import cli
 
@@ -219,6 +220,89 @@ class DraftLabelCommands(unittest.TestCase):
                                  json_response(200, {"id": "Label_2", "name": "New"})]
         self.assertIn("Work", run("labels")[1])
         self.assertIn("Label_2", run("label-create", "New")[1])
+
+
+class FilterCommands(unittest.TestCase):
+    CONFIG: ClassVar[dict] = {"version": "v1alpha3", "rules": [{"filter": {"from": "a@example.com"}, "actions": {"archive": True}}],
+              "tests": [{"messages": [{"from": "a@example.com"}], "actions": {"archive": True}}]}
+
+    def setUp(self):
+        import tempfile
+
+        from fakes import FakeCredentials, FakeTransport
+
+        from inbox_butler.client import GmailClient
+
+        self.dir = tempfile.TemporaryDirectory()
+        self.d = Path(self.dir.name)
+        self.transport = FakeTransport()
+        self._orig = cli.make_client
+        cli.make_client = lambda args: GmailClient(FakeCredentials(), transport=self.transport, sleep=lambda s: None)
+
+    def tearDown(self):
+        cli.make_client = self._orig
+        self.dir.cleanup()
+
+    def write(self, name, data):
+        import json
+        p = self.d / name
+        p.write_text(json.dumps(data))
+        return str(p)
+
+    def test_import_then_test(self):
+        src = self.write("gmailctl.json", {**self.CONFIG, "rules": [*self.CONFIG["rules"], {
+            "filter": {"from": "b@example.com"}, "actions": {"forward": "x@example.com"}}]})
+        out = str(self.d / "conf" / "filters.json")
+        self.assertEqual(run("filters", "import", src, "--config", out)[0], cli.EXIT_ERROR)  # forward refused
+        code, _, err = run("filters", "import", src, "--config", out, "--drop-refused")
+        self.assertEqual(code, 0)
+        self.assertIn("dropped", err)
+        self.assertEqual(oct(Path(out).stat().st_mode & 0o777), "0o600")
+        self.assertEqual(run("filters", "import", src, "--config", out, "--drop-refused")[0], cli.EXIT_ERROR)
+        self.assertEqual(run("filters", "test", "--config", out)[0], 0)
+        self.assertEqual(self.transport.calls, [])
+
+    def test_import_refuses_a_git_work_tree(self):
+        (self.d / ".git").mkdir()
+        src = self.write("g.json", self.CONFIG)
+        self.assertEqual(run("filters", "import", src, "--config", str(self.d / "filters.json"))[0], cli.EXIT_ERROR)
+
+    def test_test_failure_exit_code(self):
+        conf = self.write("f.json", {**self.CONFIG, "tests": [{"messages": [{"from": "a@example.com"}],
+                                                                "actions": {}}]})
+        code, out, _ = run("filters", "test", "--config", conf)
+        self.assertEqual(code, cli.EXIT_ERROR)
+        self.assertIn("1 failure", out)
+
+    def test_diff_then_apply(self):
+        import json
+
+        from fakes import json_response
+        conf = self.write("f.json", self.CONFIG)
+        state = [json_response(200, {"labels": []}), json_response(200, {})]
+        self.transport.queue += state
+        code, out, _ = run("filters", "diff", "--config", conf, "--json")
+        self.assertEqual(code, 0)
+        diff = json.loads(out)["diff"]
+        self.assertEqual(len(diff["add"]), 1)
+        self.transport.queue += [json_response(200, {"labels": []}), json_response(200, {})]
+        self.assertEqual(run("filters", "apply", "--config", conf, "--diff-id", "nope")[0], cli.EXIT_ERROR)
+        self.transport.queue += [*state, json_response(200, {"id": "f1"})]
+        self.assertEqual(run("filters", "apply", "--config", conf, "--diff-id", diff["id"])[0], 0)
+        self.assertEqual(self.transport.calls[-1]["method"], "POST")
+
+    def test_apply_needs_diff_id(self):
+        self.assertEqual(run("filters", "apply")[0], cli.EXIT_USAGE)
+
+    def test_export_stdout(self):
+        import json
+
+        from fakes import json_response
+        self.transport.queue += [json_response(200, {"labels": []}), json_response(200, {"filter": [
+            {"id": "f1", "criteria": {"from": "a@example.com"}, "action": {"removeLabelIds": ["INBOX"]}}]})]
+        code, out, _ = run("filters", "export")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["rules"][0]["actions"], {"archive": True})
 
 
 if __name__ == "__main__":

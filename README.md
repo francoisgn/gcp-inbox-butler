@@ -38,8 +38,8 @@
 
 | Layer | Use | State |
 |---|---|---|
-| Library `inbox_butler` | Every rule: allowlist, OAuth, HTTP client, read, drafts, labels, filters, audit, quota | 🟠 allowlist, OAuth, HTTP client, read, drafts, labels done |
-| CLI `inbox-butler` | Scripts, scheduled jobs, humans | 🟠 `auth`, `guard-check`, `search`, `message`, `thread`, `attachment`, `draft-create`, `draft-update`, `drafts`, `labels`, `label-create`, `label` |
+| Library `inbox_butler` | Every rule: allowlist, OAuth, HTTP client, read, drafts, labels, filters, audit, quota | 🟠 allowlist, OAuth, HTTP client, read, drafts, labels, filters done |
+| CLI `inbox-butler` | Scripts, scheduled jobs, humans | 🟠 `auth`, `guard-check`, `search`, `message`, `thread`, `attachment`, `draft-create`, `draft-update`, `drafts`, `labels`, `label-create`, `label`, `filters import\|test\|diff\|apply\|export` |
 | MCP server (stdio) | Typed tools for agents (`gmail_search`, `gmail_read_thread`, `gmail_create_draft`, `gmail_label`, `gmail_filters_diff`, `gmail_filters_apply`…); no listening port | ⚪ planned |
 
 ## Safety model
@@ -144,6 +144,28 @@ or used as a body. An unknown label name is an error, never created on the fly. 
 | 4 | authorisation expired or revoked: run `auth` again (never retried in a loop) |
 | 5 | quota or rate limit: backed off up to 5 times (1, 2, 4, 8, 16 s), then stopped |
 
+### Filters as code (replacing gmailctl)
+
+The config is gmailctl's `v1alpha3` format as JSON, compiled the way gmailctl compiles it (port of its engine,
+[notices](THIRD_PARTY_NOTICES.md)), so a mailbox managed by gmailctl shows an empty diff.
+
+```sh
+jsonnet -J ~/.config/gmailctl ~/.config/gmailctl/config.jsonnet > /tmp/gmailctl.json   # evaluate the Jsonnet
+inbox-butler filters import /tmp/gmailctl.json      # strict check, written 0600 to ~/.config/inbox-butler/filters.json
+inbox-butler filters test                           # the config's tests, no network
+inbox-butler filters diff                           # labels to create, filters to delete and to create, diff id
+inbox-butler filters apply --diff-id 3f2a9c01b7de   # only the diff shown; recomputed, refused if anything changed
+inbox-butler filters export > filters.json          # the mailbox's filters as a config
+```
+
+`delete`, `forward` and `markSpam: true` are refused at import (`--drop-refused` leaves those rules out and lists
+them); a filter that already trashes or forwards appears as a deletion in the diff (so retiring gmailctl removes
+it) and is never exported. A remote filter this format cannot express (size criteria, unknown label) is left alone
+and listed, as gmailctl does. Rules a test cannot evaluate (`query`, `isEscaped`) are left out of the tests, with a
+warning. Label colours are not managed yet. Labels are
+created, never deleted. `apply` runs the tests first, creates before it deletes (Gmail has no filter update). A
+config holds real addresses: it is refused inside a git work tree.
+
 ## Progress
 
 <!-- harness:begin progress -->
@@ -159,7 +181,7 @@ or used as a body. An unknown label name is an error, never created on the fly. 
    or revoked token: no retry loop; quota: exponential backoff, then stop)
 3. 🟢 Read: search, thread, message (plain or full), attachment to a given path with its SHA-256
 4. 🟢 Drafts (create, update, reply, attachments) and labels (list, create, add or remove on a message or a thread)
-5. ⚪ Filters as code: declarative format, gmailctl import, `diff`, `test`, `apply` after a shown diff, export
+5. 🟢 Filters as code: declarative format, gmailctl import, `diff`, `test`, `apply` after a shown diff, export
 6. ⚪ MCP server over stdio, typed tools
 7. ⚪ Audit log (JSONL: method, ids, never a body or a token) and quota counter
 
