@@ -318,5 +318,33 @@ class FilterCommands(unittest.TestCase):
         self.assertEqual(json.loads(out)["rules"][0]["actions"], {"archive": True})
 
 
+class AuditCommands(unittest.TestCase):
+    def test_default_audit_path(self):
+        self.assertEqual(cli.default_audit_path({"INBOX_BUTLER_AUDIT": "/a/b.jsonl"}), Path("/a/b.jsonl"))
+        self.assertEqual(cli.default_audit_path({"INBOX_BUTLER_HOME": "/h"}), Path("/h/audit.jsonl"))
+
+    def test_make_client_audits_and_counts(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            args = cli.build_parser().parse_args(["--audit", f"{d}/a.jsonl", "labels"])
+            client = cli._client_from(args, credentials=object())
+            self.assertEqual(client.audit.path, Path(d) / "a.jsonl")
+            self.assertIsNotNone(client.quota)
+
+    def test_quota_command(self):
+        import json
+        import tempfile
+
+        from inbox_butler import audit
+        with tempfile.TemporaryDirectory() as d:
+            log = audit.AuditLog(Path(d) / "a.jsonl")
+            log.write({"phase": "done", "rule": "messages.list", "units": 5, "outcome": "ok"})
+            code, out, _ = run("--audit", f"{d}/a.jsonl", "quota", "--json")
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out)["quota"]["last_24h"]["units"], 5)
+            code, out, _ = run("--audit", f"{d}/a.jsonl", "quota")
+            self.assertIn("messages.list", out)
+
+
 if __name__ == "__main__":
     unittest.main()

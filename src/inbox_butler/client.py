@@ -20,7 +20,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from . import guard
-from .errors import ApiError, AuthError, QuotaError
+from .audit import units as audit_units
+from .errors import ApiError, AuthError, InboxButlerError, QuotaError
 from .transport import urllib_transport
 
 BASE_URL = "https://gmail.googleapis.com"
@@ -57,7 +58,8 @@ def _retry_after(headers: Mapping[str, str]) -> float | None:
 class GmailClient:
     def __init__(self, credentials, transport=urllib_transport, *, sleep: Callable[[float], None] = time.sleep,
                  max_retries: int = 5, jitter: Callable[[], float] = random.random, timeout: float = 60,
-                 base_url: str = BASE_URL, on_request: Callable[[dict], None] | None = None):
+                 base_url: str = BASE_URL, on_request: Callable[[dict], None] | None = None,
+                 audit=None, quota=None):
         self.credentials = credentials
         self.transport = transport
         self.sleep = sleep
@@ -65,7 +67,11 @@ class GmailClient:
         self.jitter = jitter
         self.timeout = timeout
         self.base_url = base_url
-        self.on_request = on_request  # audit hook (step 7): receives method, path, rule, outcome; never a body
+        self.on_request = on_request  # receives method, path, rule, outcome; never a body
+        self.audit = audit  # audit.AuditLog: a "sent" line before each request (else refused), a "done" line after
+        self.quota = quota  # audit.QuotaCounter: waits before the per-minute budget is exceeded
+        # state of the request in flight, for its audit line: one request at a time (no thread here)
+        self._audit_id, self._attempts, self._cost = None, 0, 0
 
     def request(self, method: str, path: str, *, params: Mapping[str, Any] | None = None,
                 body: Mapping[str, Any] | None = None) -> dict:
@@ -74,8 +80,18 @@ class GmailClient:
             rule = guard.check(method, path, body)  # raises GuardError: nothing is sent
         except guard.GuardError:
             self._record(method, path, None, "refused")
+            if self.audit is not None:
+                self.audit.write({"phase": "done", "id": self.audit.next_id(), "method": method,
+                                  "path": path.split("?", 1)[0], "rule": None, "outcome": "refused", "units": 0})
             raise
         path = guard.normalize(path)  # send exactly the path that was checked
+        cost = audit_units(rule.name, params)
+        self._audit_id = self.audit.next_id() if self.audit is not None else None
+        if self.audit is not None:  # nothing leaves the process unaudited
+            self.audit.write({"phase": "sent", "id": self._audit_id, "method": method, "path": path,
+                              "rule": rule.name})
+        self._attempts = 0
+        self._cost = cost
         url = self.base_url + path
         if params:
             url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, doseq=True)
@@ -86,7 +102,14 @@ class GmailClient:
             headers = {"Authorization": "Bearer " + self.credentials.access_token(), "Accept": "application/json"}
             if data is not None:
                 headers["Content-Type"] = "application/json"
-            resp = self.transport(method, url, headers, data, timeout=self.timeout)
+            if self.quota is not None:
+                self.quota.take(cost)
+            self._attempts += 1
+            try:
+                resp = self.transport(method, url, headers, data, timeout=self.timeout)
+            except InboxButlerError:
+                self._record(method, path, rule, "network-error")
+                raise
             if 200 <= resp.status < 300:
                 self._record(method, path, rule, "ok", resp.status)
                 return json.loads(resp.body) if resp.body else {}
@@ -120,6 +143,10 @@ class GmailClient:
             raise ApiError(resp.status, reason, message or "request failed")
 
     def _record(self, method: str, path: str, rule, outcome: str, status: int | None = None) -> None:
+        if self.audit is not None and rule is not None:
+            self.audit.write({"phase": "done", "id": self._audit_id, "method": method, "path": path,
+                              "rule": rule.name, "outcome": outcome, "status": status, "attempts": self._attempts,
+                              "units": self._cost * self._attempts})
         if self.on_request is not None:
             self.on_request({"method": method, "path": path.split("?", 1)[0],
                              "rule": rule.name if rule else None, "outcome": outcome, "status": status})

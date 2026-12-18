@@ -16,8 +16,8 @@
   <a href="https://github.com/francoisgn/belayline-agentic-harness"><img alt="Harness: Belayline" src="https://img.shields.io/badge/harness-Belayline-111111"></a>
 </p>
 
-> **Status: early development.** The endpoint allowlist and its refusal tests are in place; OAuth, reading,
-> drafts, filters and the MCP server land one step at a time ([progress](#progress)). Not affiliated with Google.
+> **Status: v0.1 complete, not yet used on a real mailbox.** Every step is in review; the first real OAuth
+> authorisation and the gmailctl migration are done by the operator ([progress](#progress)). Not affiliated with Google.
 
 **TL;DR**
 
@@ -38,8 +38,8 @@
 
 | Layer | Use | State |
 |---|---|---|
-| Library `inbox_butler` | Every rule: allowlist, OAuth, HTTP client, read, drafts, labels, filters, audit, quota | 🟠 everything but audit and quota |
-| CLI `inbox-butler` | Scripts, scheduled jobs, humans | 🟠 `auth`, `guard-check`, `search`, `message`, `thread`, `attachment`, `draft-create`, `draft-update`, `drafts`, `labels`, `label-create`, `label`, `filters import\|test\|diff\|apply\|export` |
+| Library `inbox_butler` | Every rule: allowlist, OAuth, HTTP client, read, drafts, labels, filters, audit, quota | 🟢 all seven steps |
+| CLI `inbox-butler` | Scripts, scheduled jobs, humans | 🟢 `auth`, `guard-check`, `search`, `message`, `thread`, `attachment`, `draft-create`, `draft-update`, `drafts`, `labels`, `label-create`, `label`, `filters import\|test\|diff\|apply\|export`, `quota`, `mcp` |
 | MCP server (stdio) | Typed tools for agents (`gmail_search`, `gmail_read_thread`, `gmail_create_draft`, `gmail_label`, `gmail_filters_diff`, `gmail_filters_apply`…); no listening port | 🟢 14 tools, MCP 2024-11-05 to 2026-07-28 |
 
 ## Safety model
@@ -144,6 +144,21 @@ or used as a body. An unknown label name is an error, never created on the fly. 
 | 4 | authorisation expired or revoked: run `auth` again (never retried in a loop) |
 | 5 | quota or rate limit: backed off up to 5 times (1, 2, 4, 8, 16 s), then stopped |
 
+### Audit and quota
+
+Every request leaves a `sent` line in `~/.config/inbox-butler/audit.jsonl` (`--audit`, `$INBOX_BUTLER_AUDIT`)
+before it leaves the process, and a `done` line with its outcome: time, method, path (ids only), guard rule,
+status, attempts, quota units. Never a body, a search query or a token. If the `sent` line cannot be written, the
+request is refused. The file is `0600` in a `0700` directory and rotated once at 5 MB.
+
+```sh
+inbox-butler quota        # units and requests per method, last minute and last 24 h
+```
+
+The client keeps to Gmail's 6,000 units per minute per user by waiting before it would go over (costs per method
+from [Google's quota table](https://developers.google.com/workspace/gmail/api/reference/quota): `messages.get` 20,
+or 60 for a full message, `threads.get` 40 or 120…).
+
 ### MCP server (for agents)
 
 Register `inbox-butler mcp` as a **stdio** server in the MCP client (Claude Code, or any client that starts a
@@ -202,7 +217,7 @@ config holds real addresses: it is refused inside a git work tree.
 4. 🟢 Drafts (create, update, reply, attachments) and labels (list, create, add or remove on a message or a thread)
 5. 🟢 Filters as code: declarative format, gmailctl import, `diff`, `test`, `apply` after a shown diff, export
 6. 🟢 MCP server over stdio, typed tools
-7. ⚪ Audit log (JSONL: method, ids, never a body or a token) and quota counter
+7. 🟢 Audit log (JSONL: method, ids, never a body or a token) and quota counter
 
 Then: replace the claude.ai Gmail connector and gmailctl for one real mailbox (import the gmailctl config, prove the
 `diff` is empty, retire gmailctl).
