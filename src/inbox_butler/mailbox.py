@@ -103,15 +103,17 @@ def html_to_text(html: str) -> str:
     return "\n".join(line for line in lines if line).strip()
 
 
-def _walk(part: dict):
+def _walk(part: dict, into_attached: bool = True):
     yield part
+    if not into_attached and part.get("mimeType") == "message/rfc822":
+        return  # an attached mail is an attachment, not part of this message's text
     for sub in part.get("parts") or []:
-        yield from _walk(sub)
+        yield from _walk(sub, into_attached)
 
 
 def message_text(payload: dict) -> str:
     """The readable text of a message: text/plain parts first, else text/html stripped of its tags."""
-    parts = [p for p in _walk(payload) if not p.get("filename")]
+    parts = [p for p in _walk(payload, into_attached=False) if not p.get("filename")]
     plain = [_decode_text(p) for p in parts if p.get("mimeType") == "text/plain"]
     if any(plain):
         return "\n\n".join(t.strip() for t in plain if t.strip())
@@ -174,30 +176,41 @@ class Mailbox:
                                 params={"format": "full"})
         return {"id": t.get("id"), "messages": [_readable(m, fmt) for m in t.get("messages") or []]}
 
-    def attachment(self, message_id: str, name: str, dest: Path, force: bool = False) -> dict:
+    def attachment(self, message_id: str, name: str, dest: Path | str, force: bool = False,
+                   part_id: str | None = None) -> dict:
         """Write the attachment called ``name`` to ``dest`` (a directory, or a file path); return path, size, SHA-256.
 
-        Written to a temporary file next to the target, then renamed: nothing partial is ever left.
+        ``part_id`` picks one of several attachments with the same name. Written to a temporary file next to the
+        target, then renamed: nothing partial is ever left. Cost: the message is read with ``format=full`` (60 units;
+        only that format lists the MIME parts), then 20 units for the attachment unless its data is inline.
         """
         mid = _check_id(message_id, "message id")
         msg = self.client.request("GET", f"{API_PREFIX}/messages/{mid}", params={"format": "full"})
         atts = _attachments(msg.get("payload") or {})
-        matches = [p for p in atts if p["filename"] == name]
+        matches = [p for p in atts if p["filename"] == name and (part_id is None or p.get("partId") == part_id)]
         if not matches:
             names = ", ".join(sorted({p["filename"] for p in atts})) or "none"
             raise InboxButlerError(f"no attachment named {name!r} in {mid}; attachments: {names}")
         if len(matches) > 1:
-            raise InboxButlerError(f"{len(matches)} attachments are named {name!r} in {mid}: ambiguous")
+            parts = "; ".join(f"part {p.get('partId', '?')} ({p.get('mimeType', '')}, "
+                              f"{(p.get('body') or {}).get('size', '?')} bytes)" for p in matches)
+            raise InboxButlerError(f"{len(matches)} attachments are named {name!r} in {mid}: {parts}; "
+                                   "choose one with --part-id")
         part = matches[0]
-        dest = Path(dest)  # resolved before downloading: a refusal costs no quota
-        if dest.is_dir():
+        as_dir = str(dest).endswith(("/", os.sep))  # a trailing separator means a directory
+        dest = Path(dest)  # resolved before downloading the attachment itself
+        if as_dir or dest.is_dir():
             safe = Path(name.replace("\\", "/")).name.strip() or "attachment"
             if safe in (".", ".."):
                 safe = "attachment"
             target = dest / safe
         else:
             target = dest
-        if target.exists() and not force:
+        try:
+            exists = target.exists() or target.is_symlink()
+        except OSError as e:  # name too long, permission denied on the directory…
+            raise InboxButlerError(f"cannot write {target}: {e.strerror or e}; nothing written") from None
+        if exists and not force:
             raise InboxButlerError(f"{target} exists: use --force to overwrite")
         body = part.get("body") or {}
         expected = body.get("size")
@@ -211,15 +224,17 @@ class Mailbox:
         if expected is not None and int(expected) != len(data):
             raise InboxButlerError(f"attachment size mismatch ({len(data)} bytes, Gmail says {expected}): "
                                    "nothing written")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=".part-", dir=target.parent)
+        tmp = None
         try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=".part-", dir=target.parent)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             os.replace(tmp, target)
-        except BaseException:
-            if os.path.exists(tmp):
+        except OSError as e:
+            raise InboxButlerError(f"cannot write {target}: {e.strerror or e}; nothing written") from None
+        finally:
+            if tmp and os.path.exists(tmp):
                 os.unlink(tmp)
-            raise
         return {"path": str(target), "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
                 "mimeType": part.get("mimeType", "")}

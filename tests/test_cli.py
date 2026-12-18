@@ -118,6 +118,9 @@ class ReadCommands(unittest.TestCase):
         self.assertIn("m1", out)
         self.assertIn("Hi", out)
 
+    def test_max_bounds(self):
+        self.assertEqual(run("search", "x", "--max", "0")[0], cli.EXIT_USAGE)
+
     def test_message_text(self):
         self.transport.queue.pop(0)
         code, out, _ = run("message", "m1")

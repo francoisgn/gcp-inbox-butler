@@ -110,6 +110,9 @@ def _render(m: dict) -> str:
 
 
 def cmd_search(args) -> int:
+    if not 1 <= args.max <= 500:
+        print("--max must be between 1 and 500", file=sys.stderr)
+        return EXIT_USAGE
     res = Mailbox(make_client(args)).search(args.query, max_results=args.max, ids_only=args.ids_only)
     rows = [f"{r['id']}  {r.get('date', '')[:31]:31}  {r.get('from', '')[:30]:30}  {r.get('subject', '')}"
             if not args.ids_only else f"{r['id']}  thread {r['threadId']}" for r in res]
@@ -131,7 +134,7 @@ def cmd_thread(args) -> int:
 
 
 def cmd_attachment(args) -> int:
-    r = Mailbox(make_client(args)).attachment(args.id, args.name, Path(args.dest), force=args.force)
+    r = Mailbox(make_client(args)).attachment(args.id, args.name, args.dest, force=args.force, part_id=args.part_id)
     _emit(args, {"attachment": r}, f"ok  {r['path']}  {r['size']} bytes  sha256 {r['sha256']}")
     return 0
 
@@ -176,15 +179,13 @@ def build_parser() -> argparse.ArgumentParser:
     at.add_argument("name", help="attachment file name, as `message` lists it")
     at.add_argument("--dest", required=True, help="directory or file path")
     at.add_argument("--force", action="store_true", help="overwrite an existing file")
+    at.add_argument("--part-id", help="choose among attachments with the same name (ids listed on ambiguity)")
     at.set_defaults(func=cmd_attachment)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if getattr(args, "max", 1) is not None and not 1 <= getattr(args, "max", 1) <= 500:
-        print("--max must be between 1 and 500", file=sys.stderr)
-        return EXIT_USAGE
     try:
         return args.func(args)
     except guard.GuardError as e:
