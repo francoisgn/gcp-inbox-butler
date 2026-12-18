@@ -16,7 +16,10 @@ class FakeTransport:
         self.calls.append({"method": method, "url": url, "headers": dict(headers), "body": body})
         if not self.queue:
             raise AssertionError(f"unexpected request: {method} {url}")
-        return self.queue.pop(0)
+        item = self.queue.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
 
 
 def json_response(status, payload, headers=None):
