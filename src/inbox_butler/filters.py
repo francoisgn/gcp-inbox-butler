@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .client import GmailClient
-from .errors import ConfigError, InboxButlerError
+from .errors import ApiError, ConfigError, InboxButlerError
 from .guard import API_PREFIX
 
 VERSION = "v1alpha3"
@@ -218,7 +218,9 @@ def _sort(tree) -> None:
     if isinstance(tree, Node):
         for c in tree.children:
             _sort(c)
-        # gmailctl sorts leaves first, then by operation, function, raw last (sort.Slice); stable here
+        # gmailctl sorts leaves first, then by operation, function, raw last. Go's sort.Slice is not stable above
+        # 12 items: sibling nodes of the same operation past that count may order differently there (the real
+        # diff against the mailbox tells)
         tree.children.sort(key=lambda t: (not isinstance(t, Leaf), _root_op(t),
                                           _FUNC_ORDER.get(t.func, 0) if isinstance(t, Leaf) else 0,
                                           isinstance(t, Leaf) and t.raw))
@@ -540,22 +542,25 @@ class Diff:
     labels_to_create: list[str]
     id: str
     name_to_id: dict[str, str] = field(default_factory=dict, repr=False)
+    skipped: list[str] = field(default_factory=list)
 
     def empty(self) -> bool:
         return not (self.add or self.remove or self.labels_to_create)
 
     def as_dict(self) -> dict:
         return {"id": self.id, "empty": self.empty(), "labels_to_create": self.labels_to_create,
+                "left_alone": self.skipped,
                 "add": [f.describe() for f in self.add],
                 "remove": [{"id": f.id, "filter": f.describe()} for f in self.remove]}
 
     def text(self) -> str:
+        alone = "".join(f"\n  left alone: {n}" for n in self.skipped)
         if self.empty():
-            return f"no change (diff {self.id})"
+            return f"no change (diff {self.id}){alone}"
         lines = [f"+ label  {n}" for n in self.labels_to_create]
         lines += [f"- filter {f.id}  {f.describe()}" for f in self.remove]
         lines += [f"+ filter {f.describe()}" for f in self.add]
-        return "\n".join(lines) + f"\n\ndiff {self.id}: apply with `filters apply --diff-id {self.id}`"
+        return "\n".join(lines) + alone + f"\n\ndiff {self.id}: apply with `filters apply --diff-id {self.id}`"
 
 
 class FilterManager:
@@ -568,12 +573,24 @@ class FilterManager:
     def _remote(self) -> list[dict]:
         return self.client.request("GET", f"{API_PREFIX}/settings/filters").get("filter") or []
 
+    @staticmethod
+    def _import(remote_raw: list[dict], id_to_name: dict[str, str]) -> tuple[list[Filter], list[str]]:
+        """Remote filters this format cannot express are left alone (never deleted), as gmailctl does
+        (internal/engine/apply/apply.go FromAPI, export/api/api_import.go Import)."""
+        out, skipped = [], []
+        for g in remote_raw:
+            try:
+                out.append(from_api(g, id_to_name))
+            except InboxButlerError as e:
+                skipped.append(str(e))
+        return out, skipped
+
     def diff(self, config: dict) -> Diff:
         local = compile_config(config)
         labels, remote_raw = self._labels(), self._remote()
         id_to_name = {lab["id"]: lab["name"] for lab in labels}
         names = set(id_to_name.values())
-        remote = [from_api(g, id_to_name) for g in remote_raw]
+        remote, skipped = self._import(remote_raw, id_to_name)
         declared = [lab["name"] for lab in config.get("labels") or []]
         to_create = [n for n in dict.fromkeys(declared) if n not in names]
         missing = sorted({f.actions.label for f in local if f.actions.label} - names - set(to_create))
@@ -586,7 +603,7 @@ class FilterManager:
                  "labels": sorted(names), "add": [f.key() for f in add], "remove": sorted(f.id for f in remove),
                  "create": to_create}
         digest = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()[:12]
-        return Diff(add, remove, to_create, digest, {v: k for k, v in id_to_name.items()})
+        return Diff(add, remove, to_create, digest, {v: k for k, v in id_to_name.items()}, skipped)
 
     def apply(self, config: dict, diff_id: str) -> dict:
         failures = run_tests(config)
@@ -596,23 +613,32 @@ class FilterManager:
         if d.id != diff_id:
             raise InboxButlerError(f"the diff is now {d.id}, not {diff_id}: the config or the mailbox changed. Run "
                                    "`filters diff` again, read it, then apply its id. Nothing applied")
-        for name in d.labels_to_create:
-            self.client.request("POST", f"{API_PREFIX}/labels", body={
-                "name": name, "labelListVisibility": "labelShow", "messageListVisibility": "show"})
-        # ids of the labels just created: one more labels.list, only then
-        name_to_id = {lab["name"]: lab["id"] for lab in self._labels()} if d.labels_to_create else d.name_to_id
-        created = [self.client.request("POST", f"{API_PREFIX}/settings/filters", body=to_api(f, name_to_id)).get("id")
-                   for f in d.add]
-        for f in d.remove:
-            self.client.request("DELETE", f"{API_PREFIX}/settings/filters/{f.id}")
-        return {"diff": d.id, "labels_created": d.labels_to_create, "filters_created": created,
-                "filters_deleted": [f.id for f in d.remove]}
+        done: dict[str, Any] = {"diff": d.id, "labels_created": [], "filters_created": [], "filters_deleted": []}
+        try:
+            for name in d.labels_to_create:
+                self.client.request("POST", f"{API_PREFIX}/labels", body={
+                    "name": name, "labelListVisibility": "labelShow", "messageListVisibility": "show"})
+                done["labels_created"].append(name)
+            # ids of the labels just created: one more labels.list, only then
+            name_to_id = {lab["name"]: lab["id"] for lab in self._labels()} if d.labels_to_create else d.name_to_id
+            for f in d.add:
+                done["filters_created"].append(self.client.request(
+                    "POST", f"{API_PREFIX}/settings/filters", body=to_api(f, name_to_id)).get("id"))
+            for f in d.remove:
+                self.client.request("DELETE", f"{API_PREFIX}/settings/filters/{f.id}")
+                done["filters_deleted"].append(f.id)
+        except InboxButlerError as e:
+            note = f"apply stopped: {e}. Already done: {json.dumps(done)}. Run `filters diff` again to see what is left"
+            # same class, so the CLI keeps its exit code (auth, quota…)
+            raise (type(e)(e.status, e.reason, note) if isinstance(e, ApiError) else type(e)(note)) from None
+        return done
 
     def export(self) -> tuple[dict, list[str]]:
         id_to_name = {lab["id"]: lab["name"] for lab in self._labels()}
-        rules, notes = [], []
-        for g in self._remote():
-            f = from_api(g, id_to_name)
+        remote, notes = self._import(self._remote(), id_to_name)
+        notes = [f"not exported: {n}" for n in notes]
+        rules = []
+        for f in remote:
             if f.actions.delete or f.actions.forward:
                 notes.append(f"remote filter {f.id} not exported (trash or forward, refused here): {f.describe()}")
                 continue
@@ -660,8 +686,22 @@ def _email_match(field_: str, arg: str):
         return lambda msg: any(_norm(v).endswith(exp) for v in _fields(msg, field_))
     if exp.startswith("."):
         return lambda msg: any(_norm(v).endswith(exp) for v in _fields(msg, field_))
-    pat = re.compile(r"(^|[^\w])" + re.escape(exp) + r"($|[^\w])")
-    return lambda msg: any(pat.search(_norm(v)) for v in _fields(msg, field_))
+    return lambda msg: any(_word_match(_norm(v), exp) for v in _fields(msg, field_))
+
+
+def _is_word(ch: str) -> bool:
+    """Go's [\\p{L}\\p{M}\\p{N}_] (cfgtest/builder.go): Python's \\w misses combining marks."""
+    return ch == "_" or unicodedata.category(ch)[0] in "LMN"
+
+
+def _word_match(text: str, exp: str) -> bool:
+    start = text.find(exp)
+    while start >= 0:
+        end = start + len(exp)
+        if (start == 0 or not _is_word(text[start - 1])) and (end == len(text) or not _is_word(text[end])):
+            return True
+        start = text.find(exp, start + 1)
+    return False
 
 
 def _text_match(field_: str, arg: str):
@@ -734,9 +774,27 @@ def _canon(a: dict) -> dict:
             "forward": a.get("forward") or ""}
 
 
+def _test_rules(config: dict) -> tuple[list, list[str]]:
+    """Evaluators for the rules that can be evaluated; the others are left out, as gmailctl does
+    (cmd/gmailctl/cmd/config.go:51-60, cfgtest.NewFromParserRules)."""
+    rules, excluded = [], []
+    for i, (tree, actions) in enumerate(parse_rules(config)):
+        try:
+            rules.append((_evaluator(tree), actions))
+        except ConfigError as e:
+            excluded.append(f"rules[{i}] excluded from the tests: {e}")
+    return rules, excluded
+
+
+def excluded_from_tests(config: dict) -> list[str]:
+    return _test_rules(config)[1] if config.get("tests") else []
+
+
 def run_tests(config: dict) -> list[str]:
     """Run the config's tests the way `gmailctl test` does. Returns the failures (empty: all pass)."""
-    rules = [(_evaluator(tree), actions) for tree, actions in parse_rules(config)]
+    if not config.get("tests"):
+        return []
+    rules = _test_rules(config)[0]
     failures = []
     for i, test in enumerate(config.get("tests") or []):
         name = test.get("name") or f"#{i}"

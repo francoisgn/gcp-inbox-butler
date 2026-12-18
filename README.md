@@ -159,7 +159,10 @@ inbox-butler filters export > filters.json          # the mailbox's filters as a
 ```
 
 `delete`, `forward` and `markSpam: true` are refused at import (`--drop-refused` leaves those rules out and lists
-them); a filter that already trashes or forwards appears as a deletion in the diff and is never exported. Labels are
+them); a filter that already trashes or forwards appears as a deletion in the diff (so retiring gmailctl removes
+it) and is never exported. A remote filter this format cannot express (size criteria, unknown label) is left alone
+and listed, as gmailctl does. Rules a test cannot evaluate (`query`, `isEscaped`) are left out of the tests, with a
+warning. Label colours are not managed yet. Labels are
 created, never deleted. `apply` runs the tests first, creates before it deletes (Gmail has no filter update). A
 config holds real addresses: it is refused inside a git work tree.
 

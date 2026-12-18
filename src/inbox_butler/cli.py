@@ -254,6 +254,8 @@ def cmd_filters_import(args) -> int:
 def cmd_filters_test(args) -> int:
     config, _ = load_filters(Path(args.config))
     failures = run_tests(config)
+    for w in excluded_from_tests(config):
+        print(f"warn  {w}", file=sys.stderr)
     n = len(config.get("tests") or [])
     _emit(args, {"tests": n, "failures": failures},
           "\n".join(failures) + f"\n{len(failures)} failure(s)" if failures else f"ok  {n} test(s)")

@@ -176,10 +176,22 @@ class Tests(unittest.TestCase):
                         "actions": {}}])
         self.assertEqual(F.run_tests(c), [])
 
-    def test_free_query_cannot_be_tested(self):
-        c = cfg([rule({"query": "larger:5M"})], tests=[{"messages": [{"from": "a@example.com"}], "actions": {}}])
-        with self.assertRaises(ConfigError):
-            F.run_tests(c)
+    def test_rules_that_cannot_be_evaluated_are_excluded_not_fatal(self):
+        # gmailctl cmd/gmailctl/cmd/config.go:51-60: such rules are left out of the tests, with a warning
+        c = cfg([rule({"query": "larger:5M"}), rule({"subject": "(a OR b)", "isEscaped": True}),
+                 rule({"from": "a@example.com"})],
+                tests=[{"messages": [{"from": "a@example.com"}], "actions": {"star": True}}])
+        self.assertEqual(F.run_tests(c), [])
+        self.assertEqual(len(F.excluded_from_tests(c)), 2)
+
+    def test_no_tests_no_evaluation(self):
+        self.assertEqual(F.run_tests(cfg([rule({"query": "larger:5M"})])), [])
+
+    def test_combining_marks_are_word_characters(self):
+        # Go: (^|[^\p{L}\p{M}\p{N}_]) around the value (cfgtest/builder.go)
+        c = cfg([rule({"from": "ann@example.com"})],
+                tests=[{"messages": [{"from": "e\u0301ann@example.com"}], "actions": {}}])
+        self.assertEqual(F.run_tests(c), [])
 
     def test_conflict_reported(self):
         c = cfg([rule({"from": "a@example.com"}, category="updates"), rule({"subject": "x"}, category="social")],
@@ -257,11 +269,40 @@ class DiffApply(unittest.TestCase):
         with self.assertRaises(ConfigError):
             m.diff(cfg([rule({"from": "a@example.com"}, labels=["Nope"])]))
 
-    def test_remote_unsupported_criteria(self):
-        m, _ = mk(*state({"id": "f3", "criteria": {"size": 100, "sizeComparison": "larger"},
-                          "action": {"addLabelIds": ["STARRED"]}}))
-        with self.assertRaises(InboxButlerError):
-            m.diff(cfg([]))
+    def test_remote_unsupported_filters_are_left_alone(self):
+        # gmailctl apply.go FromAPI: invalid upstream filters are ignored and the rest carries on
+        odd = [{"id": "f3", "criteria": {"size": 100, "sizeComparison": "larger"},
+                "action": {"addLabelIds": ["STARRED"]}},
+               {"id": "f8", "criteria": {"from": "x@example.com"}, "action": {"addLabelIds": ["Label_unknown"]}},
+               {"id": "f9", "criteria": {"from": "y@example.com"}, "action": {"removeLabelIds": ["STARRED"]}}]
+        m, _ = mk(*state(REMOTE_SAME, *odd), *state(REMOTE_SAME, *odd))
+        d = m.diff(cfg([rule({"from": "a@example.com"}, archive=True, labels=["Bills"])]))
+        self.assertTrue(d.empty())
+        self.assertEqual(sorted(n.split()[2].strip("'") for n in d.skipped), ["f3", "f8", "f9"])
+        self.assertIn("f3", d.text())
+        exported, notes = m.export()
+        self.assertEqual(len(exported["rules"]), 1)
+        self.assertEqual(len(notes), 3)
+
+    def test_exported_config_applies(self):
+        remote = [REMOTE_SAME, {"id": "f6", "criteria": {"subject": "x y", "query": "larger:5M"},
+                                "action": {"addLabelIds": ["STARRED"]}}]
+        m, t = mk(*state(*remote), *state(*remote))
+        exported, _ = m.export()
+        d = m.diff(F.validate(exported)[0])
+        self.assertTrue(d.empty())
+        t.queue += state(*remote)
+        self.assertEqual(m.apply(F.validate(exported)[0], d.id)["filters_created"], [])
+
+    def test_partial_apply_failure_says_what_was_done(self):
+        m, t = mk(*state(REMOTE_OLD))
+        c = cfg([rule({"from": "n1@example.com"}), rule({"from": "n2@example.com"})])
+        diff_id = m.diff(c).id
+        t.queue += [*state(REMOTE_OLD), json_response(200, {"id": "fA"}), json_response(500, {})]
+        with self.assertRaises(InboxButlerError) as cm:
+            m.apply(c, diff_id)
+        self.assertIn("fA", str(cm.exception))
+        self.assertIn("filters diff", str(cm.exception))
 
     def test_remote_forward_and_trash_shown_as_removed_never_exported(self):
         fwd = {"id": "f4", "criteria": {"from": "x@example.com"}, "action": {"forward": "y@example.com"}}
