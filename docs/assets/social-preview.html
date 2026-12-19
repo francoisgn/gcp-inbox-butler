@@ -46,11 +46,9 @@ svg.scene{position:absolute;left:0;top:38px;width:1216px;height:546px}
     </div>
   </div>
   <svg class="scene" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1216 546">
-  <defs><style>
+  <defs><style>.tn,.bub{display:none}
       text{font-family:"JBM",ui-monospace,"SF Mono",Menlo,monospace;font-variant-ligatures:none}
       .t1{fill:#e6edf3}.t2{fill:#8b949e}.t3{fill:#6e7681}.ok{fill:#39d353}.ko{fill:#f85149}
-      .ico{fill:none;stroke:#8b949e;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-      .relay{fill:none;stroke:#6e7681;stroke-width:2.2;stroke-linecap:round;stroke-dasharray:.1 8}
   </style>
     <!-- Clawd the cleaner, 68 x 50 units (cap above y=0). Shared with social-preview.html: change both. -->
     <g id="clawd">
@@ -76,32 +74,32 @@ svg.scene{position:absolute;left:0;top:38px;width:1216px;height:546px}
   <path d="M326 48L326 60" stroke="#6e7681" stroke-width="1.2"/>
   <use xlink:href="#tag" x="320" y="60" fill="#f85149"/>
   <circle cx="326" cy="71" r="2" fill="#161b22"/>
-  <text x="331" y="75" font-size="10" font-weight="700" fill="#0d1117">bills</text>
+  <text x="331" y="75" class="tn" font-size="10" font-weight="700" fill="#0d1117">bills</text>
   <circle cx="406" cy="48" r="2.5" fill="#6e7681"/>
   <path d="M406 48L406 60" stroke="#6e7681" stroke-width="1.2"/>
   <use xlink:href="#tag" x="400" y="60" fill="#d29922"/>
   <circle cx="406" cy="71" r="2" fill="#161b22"/>
-  <text x="411" y="75" font-size="10" font-weight="700" fill="#0d1117">travel</text>
+  <text x="411" y="75" class="tn" font-size="10" font-weight="700" fill="#0d1117">travel</text>
   <circle cx="486" cy="48" r="2.5" fill="#6e7681"/>
   <path d="M486 48L486 60" stroke="#6e7681" stroke-width="1.2"/>
   <use xlink:href="#tag" x="480" y="60" fill="#39d353"/>
   <circle cx="486" cy="71" r="2" fill="#161b22"/>
-  <text x="491" y="75" font-size="10" font-weight="700" fill="#0d1117">work</text>
+  <text x="491" y="75" class="tn" font-size="10" font-weight="700" fill="#0d1117">work</text>
   <circle cx="326" cy="102" r="2.5" fill="#6e7681"/>
   <path d="M326 102L326 114" stroke="#6e7681" stroke-width="1.2"/>
   <use xlink:href="#tag" x="320" y="114" fill="#58a6ff"/>
   <circle cx="326" cy="125" r="2" fill="#161b22"/>
-  <text x="331" y="129" font-size="10" font-weight="700" fill="#0d1117">family</text>
+  <text x="331" y="129" class="tn" font-size="10" font-weight="700" fill="#0d1117">family</text>
   <circle cx="406" cy="102" r="2.5" fill="#6e7681"/>
   <path d="M406 102L406 114" stroke="#6e7681" stroke-width="1.2"/>
   <use xlink:href="#tag" x="400" y="114" fill="#bc8cff"/>
   <circle cx="406" cy="125" r="2" fill="#161b22"/>
-  <text x="411" y="129" font-size="10" font-weight="700" fill="#0d1117">receipts</text>
+  <text x="411" y="129" class="tn" font-size="10" font-weight="700" fill="#0d1117">receipts</text>
   <circle cx="486" cy="102" r="2.5" fill="#6e7681"/>
   <path d="M486 102L486 114" stroke="#6e7681" stroke-width="1.2"/>
   <use xlink:href="#tag" x="480" y="114" fill="#f778ba"/>
   <circle cx="486" cy="125" r="2" fill="#161b22"/>
-  <text x="491" y="129" font-size="10" font-weight="700" fill="#0d1117">later</text>
+  <text x="491" y="129" class="tn" font-size="10" font-weight="700" fill="#0d1117">later</text>
   <rect x="330" y="220" width="220" height="9" rx="2" fill="#30363d"/>
   <rect x="342" y="229" width="7" height="71" fill="#30363d"/><rect x="531" y="229" width="7" height="71" fill="#30363d"/>
   <use xlink:href="#env" x="343" y="186"/>
@@ -125,11 +123,14 @@ svg.scene{position:absolute;left:0;top:38px;width:1216px;height:546px}
   <path d="M64 290L60 301M72 292L70 301M80 294L80 301M88 296L89 301" stroke="#9e6a03" stroke-width="1.4"/>
   <use xlink:href="#clawd" transform="translate(150 200) scale(2)"/>
   <g transform="translate(272 214) rotate(-12)"><rect width="40" height="24" rx="2" fill="#c9d1d9" stroke="#6e7681" stroke-width="1.2"/><path d="M2 2L20 13L38 2" fill="none" stroke="#6e7681" stroke-width="1.3"/><rect x="28" y="-6" width="11" height="8" rx="1" fill="#58a6ff"/></g>
-  <path d="M128 112h150a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6h-74l-8 12l-3-12h-65a6 6 0 0 1-6-6v-28a6 6 0 0 1 6-6z" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
-  <text x="140" y="137" font-size="13.5"><tspan class="t1">delete?</tspan><tspan class="ko" font-weight="700"> [never]</tspan></text>
+  <path class="bub" d="M128 112h150a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6h-74l-8 12l-3-12h-65a6 6 0 0 1-6-6v-28a6 6 0 0 1 6-6z" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+  <text class="bub" x="140" y="137" font-size="13.5"><tspan class="t1">delete?</tspan><tspan class="ko" font-weight="700"> [never]</tspan></text>
   </g>
   </defs>
-  <use xlink:href="#scene" transform="translate(640 96) scale(1.02)"/>
+  <use xlink:href="#scene" transform="translate(580 90) scale(1.06)"/>
+  <!-- At 400x200 the scene's own bubble and tag names are too small: hidden here, bubble redrawn larger. -->
+  <path d="M631 186h228a8 8 0 0 1 8 8v36a8 8 0 0 1-8 8h-86l-12 18l-4-18h-126a8 8 0 0 1-8-8v-36a8 8 0 0 1 8-8z" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="647" y="221" font-size="23"><tspan class="t1">delete?</tspan><tspan class="ko" font-weight="700"> [never]</tspan></text>
   </svg>
   <div class="cmd"><span class="p">$</span> inbox-butler guard-check POST messages/send
 <span class="ko">refused</span>  POST messages/send is not in the allowlist · nothing left the mailbox</div>
