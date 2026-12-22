@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>gcp-inbox-butler social preview</title>
 <!-- GitHub social preview, 1280 x 640, same frame as the operator's other repositories: a dark terminal window,
-     monospace type, the mascot scene, a short menu, a command and its "ok" line. The butler, the icons and the
+     monospace type, the mascot scene, a short menu, a command and its "ok" line. Clawd, the scene and the
      palette are shared with header.svg: change both together. Font: JetBrains Mono (SIL OFL 1.1), embedded.
      Render: docs/assets/src/render-visuals.sh (headless Chrome, 1280x640). -->
 <style>
@@ -46,47 +46,91 @@ svg.scene{position:absolute;left:0;top:38px;width:1216px;height:546px}
     </div>
   </div>
   <svg class="scene" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1216 546">
-  <defs><style>
+  <defs><style>.tn,.bub{display:none}
       text{font-family:"JBM",ui-monospace,"SF Mono",Menlo,monospace;font-variant-ligatures:none}
       .t1{fill:#e6edf3}.t2{fill:#8b949e}.t3{fill:#6e7681}.ok{fill:#39d353}.ko{fill:#f85149}
-      .ico{fill:none;stroke:#8b949e;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-      .relay{fill:none;stroke:#6e7681;stroke-width:2.2;stroke-linecap:round;stroke-dasharray:.1 8}
   </style>
-    <!-- The butler: a pixel envelope with a bow tie, 68 x 50 units. Shared with social-preview.html: change both. -->
-    <g id="legs" fill="#b8613f">
-      <rect x="16" y="38" width="5" height="12"/><rect x="25" y="38" width="5" height="12"/>
-      <rect x="38" y="38" width="5" height="12"/><rect x="47" y="38" width="5" height="12"/>
-    </g>
-    <g id="butler">
-      <use xlink:href="#legs"/>
+    <!-- Clawd the cleaner, 68 x 50 units (cap above y=0). Shared with social-preview.html: change both. -->
+    <g id="clawd">
+      <g fill="#b8613f"><rect x="16" y="38" width="5" height="12"/><rect x="25" y="38" width="5" height="12"/>
+        <rect x="38" y="38" width="5" height="12"/><rect x="47" y="38" width="5" height="12"/></g>
       <rect x="8" y="0" width="52" height="40" rx="3" fill="#d97757"/>
-      <path d="M10 3L34 15L58 3" fill="none" stroke="#8c3f22" stroke-width="2.4" stroke-linejoin="round"/>
-      <rect x="0" y="16" width="10" height="9" rx="2" fill="#d97757"/>
-      <rect x="58" y="16" width="10" height="9" rx="2" fill="#d97757"/>
-      <rect x="21" y="18" width="5" height="8" rx="1" fill="#1a1a1a"/><rect x="42" y="18" width="5" height="8" rx="1" fill="#1a1a1a"/>
-      <path d="M34 32L26 27.5v9zM34 32l8 -4.5v9z" fill="#e6edf3"/>
-      <rect x="32.4" y="30.2" width="3.2" height="3.6" rx=".8" fill="#8b949e"/>
+      <rect x="0" y="16" width="10" height="9" rx="2" fill="#d97757"/><rect x="58" y="16" width="10" height="9" rx="2" fill="#d97757"/>
+      <rect x="21" y="15" width="5" height="8" rx="1" fill="#1a1a1a"/><rect x="42" y="15" width="5" height="8" rx="1" fill="#1a1a1a"/>
+      <rect x="14" y="-6" width="40" height="7" rx="2" fill="#58a6ff"/><rect x="8" y="0" width="30" height="3" rx="1" fill="#388bfd"/>
     </g>
-    <!-- Task icons, 32 x 32 units -->
-    <g id="i-read" class="ico"><circle cx="14" cy="14" r="8"/><path d="M20 20l7 7"/></g>
-    <g id="i-clip" class="ico"><path d="M21 9l-9.5 9.5a3 3 0 0 0 4.2 4.2l10-10a5.5 5.5 0 0 0-7.8-7.8L7.6 15.2a8 8 0 0 0 11.3 11.3L26 19.5"/></g>
-    <g id="i-draft" class="ico"><path d="M6 26l2-7L21 6l5 5L13 24z"/><path d="M18 9l5 5"/><path d="M6 28h20" stroke="#39d353"/></g>
-    <g id="i-label" class="ico"><path d="M4 6h13l11 10l-11 10H4z"/><circle cx="10" cy="16" r="2" fill="#39d353" stroke="none"/></g>
-    <g id="i-filter" class="ico"><path d="M4 5h24l-9 11v9l-6 3V16z"/></g
-    ><g id="i-no" fill="none" stroke="#f85149" stroke-width="2.4" stroke-linecap="round">
-      <circle cx="16" cy="16" r="11"/><path d="M8.2 23.8L23.8 8.2"/></g>
-  </defs>
-  <path d="M680 86h130a6 6 0 0 1 6 6v30a6 6 0 0 1-6 6h-60l-8 10l-2-10h-60a6 6 0 0 1-6-6v-30a6 6 0 0 1 6-6z" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
-  <text x="692" y="112" font-size="13.5"><tspan class="t1">send?</tspan><tspan class="ko" font-weight="700"> [never]</tspan></text>
-  <g class="relay"><path d="M860 230L932 166"/><path d="M860 230L932 216"/><path d="M860 230L932 266"/><path d="M860 230L932 316"/><path d="M860 230L932 366"/></g>
-  <use xlink:href="#butler" transform="translate(690 190) scale(2.4)"/>
-  <g font-size="13.5" class="t2">
-  <use xlink:href="#i-read" x="940" y="150"/><text x="984" y="171">search · read</text>
-  <use xlink:href="#i-clip" x="940" y="200"/><text x="984" y="221">attachments</text>
-  <use xlink:href="#i-draft" x="940" y="250"/><text x="984" y="271">drafts</text>
-  <use xlink:href="#i-label" x="940" y="300"/><text x="984" y="321">labels</text>
-  <use xlink:href="#i-filter" x="940" y="350"/><text x="984" y="371">filters as code</text>
+    <!-- An envelope, 56 x 34 units -->
+    <g id="env"><rect x="0" y="0" width="56" height="34" rx="2" fill="#c9d1d9" stroke="#6e7681" stroke-width="1.2"/>
+      <path d="M2 2L28 19L54 2" fill="none" stroke="#6e7681" stroke-width="1.5" stroke-linejoin="round"/></g>
+    <g id="env-m"><rect x="0" y="0" width="40" height="24" rx="2" fill="#6e7681" stroke="#484f58" stroke-width="1"/>
+      <path d="M2 2L20 13L38 2" fill="none" stroke="#484f58" stroke-width="1.3"/></g>
+    <!-- A label tag, 68 x 22 units -->
+    <path id="tag" d="M0 0h56l12 11l-12 11H0z"/>
+    <g id="scene">
+  <path d="M0 300H560" stroke="#30363d" stroke-width="2"/>
+  <rect x="296" y="10" width="262" height="148" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+  <text x="314" y="31" font-size="11" class="t3">labels</text>
+  <circle cx="326" cy="48" r="2.5" fill="#6e7681"/>
+  <path d="M326 48L326 60" stroke="#6e7681" stroke-width="1.2"/>
+  <use xlink:href="#tag" x="320" y="60" fill="#f85149"/>
+  <circle cx="326" cy="71" r="2" fill="#161b22"/>
+  <text x="331" y="75" class="tn" font-size="10" font-weight="700" fill="#0d1117">bills</text>
+  <circle cx="406" cy="48" r="2.5" fill="#6e7681"/>
+  <path d="M406 48L406 60" stroke="#6e7681" stroke-width="1.2"/>
+  <use xlink:href="#tag" x="400" y="60" fill="#d29922"/>
+  <circle cx="406" cy="71" r="2" fill="#161b22"/>
+  <text x="411" y="75" class="tn" font-size="10" font-weight="700" fill="#0d1117">travel</text>
+  <circle cx="486" cy="48" r="2.5" fill="#6e7681"/>
+  <path d="M486 48L486 60" stroke="#6e7681" stroke-width="1.2"/>
+  <use xlink:href="#tag" x="480" y="60" fill="#39d353"/>
+  <circle cx="486" cy="71" r="2" fill="#161b22"/>
+  <text x="491" y="75" class="tn" font-size="10" font-weight="700" fill="#0d1117">work</text>
+  <circle cx="326" cy="102" r="2.5" fill="#6e7681"/>
+  <path d="M326 102L326 114" stroke="#6e7681" stroke-width="1.2"/>
+  <use xlink:href="#tag" x="320" y="114" fill="#58a6ff"/>
+  <circle cx="326" cy="125" r="2" fill="#161b22"/>
+  <text x="331" y="129" class="tn" font-size="10" font-weight="700" fill="#0d1117">family</text>
+  <circle cx="406" cy="102" r="2.5" fill="#6e7681"/>
+  <path d="M406 102L406 114" stroke="#6e7681" stroke-width="1.2"/>
+  <use xlink:href="#tag" x="400" y="114" fill="#bc8cff"/>
+  <circle cx="406" cy="125" r="2" fill="#161b22"/>
+  <text x="411" y="129" class="tn" font-size="10" font-weight="700" fill="#0d1117">receipts</text>
+  <circle cx="486" cy="102" r="2.5" fill="#6e7681"/>
+  <path d="M486 102L486 114" stroke="#6e7681" stroke-width="1.2"/>
+  <use xlink:href="#tag" x="480" y="114" fill="#f778ba"/>
+  <circle cx="486" cy="125" r="2" fill="#161b22"/>
+  <text x="491" y="129" class="tn" font-size="10" font-weight="700" fill="#0d1117">later</text>
+  <rect x="330" y="220" width="220" height="9" rx="2" fill="#30363d"/>
+  <rect x="342" y="229" width="7" height="71" fill="#30363d"/><rect x="531" y="229" width="7" height="71" fill="#30363d"/>
+  <use xlink:href="#env" x="343" y="186"/>
+  <use xlink:href="#env" x="344" y="180"/>
+  <use xlink:href="#env" x="345" y="174"/>
+  <rect x="383" y="170" width="12" height="9" rx="1" fill="#f85149"/>
+  <use xlink:href="#env" x="413" y="186"/>
+  <use xlink:href="#env" x="414" y="180"/>
+  <use xlink:href="#env" x="415" y="174"/>
+  <rect x="453" y="170" width="12" height="9" rx="1" fill="#d29922"/>
+  <use xlink:href="#env" x="483" y="186"/>
+  <use xlink:href="#env" x="484" y="180"/>
+  <use xlink:href="#env" x="485" y="174"/>
+  <rect x="523" y="170" width="12" height="9" rx="1" fill="#39d353"/>
+  <use xlink:href="#env-m" transform="translate(2 276) rotate(-14)"/>
+  <use xlink:href="#env-m" transform="translate(34 272) rotate(9)"/>
+  <use xlink:href="#env-m" transform="translate(12 248) rotate(-28)"/>
+  <g fill="#6e7681"><circle cx="70" cy="262" r="2"/><circle cx="82" cy="252" r="1.6"/><circle cx="62" cy="248" r="1.3"/><circle cx="92" cy="266" r="1.4"/></g>
+  <path d="M158 240L86 290" stroke="#a5734b" stroke-width="5" stroke-linecap="round"/>
+  <path d="M70 280L100 296L96 302L54 302z" fill="#d29922"/>
+  <path d="M64 290L60 301M72 292L70 301M80 294L80 301M88 296L89 301" stroke="#9e6a03" stroke-width="1.4"/>
+  <use xlink:href="#clawd" transform="translate(150 200) scale(2)"/>
+  <g transform="translate(272 214) rotate(-12)"><rect width="40" height="24" rx="2" fill="#c9d1d9" stroke="#6e7681" stroke-width="1.2"/><path d="M2 2L20 13L38 2" fill="none" stroke="#6e7681" stroke-width="1.3"/><rect x="28" y="-6" width="11" height="8" rx="1" fill="#58a6ff"/></g>
+  <path class="bub" d="M128 112h150a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6h-74l-8 12l-3-12h-65a6 6 0 0 1-6-6v-28a6 6 0 0 1 6-6z" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+  <text class="bub" x="140" y="137" font-size="13.5"><tspan class="t1">delete?</tspan><tspan class="ko" font-weight="700"> [never]</tspan></text>
   </g>
+  </defs>
+  <use xlink:href="#scene" transform="translate(580 90) scale(1.06)"/>
+  <!-- At 400x200 the scene's own bubble and tag names are too small: hidden here, bubble redrawn larger. -->
+  <path d="M631 186h228a8 8 0 0 1 8 8v36a8 8 0 0 1-8 8h-86l-12 18l-4-18h-126a8 8 0 0 1-8-8v-36a8 8 0 0 1 8-8z" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="647" y="221" font-size="23"><tspan class="t1">delete?</tspan><tspan class="ko" font-weight="700"> [never]</tspan></text>
   </svg>
   <div class="cmd"><span class="p">$</span> inbox-butler guard-check POST messages/send
 <span class="ko">refused</span>  POST messages/send is not in the allowlist · nothing left the mailbox</div>

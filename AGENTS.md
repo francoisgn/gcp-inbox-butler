@@ -6,6 +6,10 @@ This repository follows the shared [Belayline](https://github.com/francoisgn/bel
 
 ## Harness overrides
 
+- **Repository images** (CONVENTIONS.md §Repository identity, "no third-party logo or brand mark"): the README
+  banner and the social preview show Clawd, the Claude Code mascot, as a cleaner tidying mail. Reason: the operator
+  asked for this design on 2026-12-19 (PR #20), because the toolkit is built for Claude Code agents; no Anthropic
+  logo or wordmark appears, and the images do not claim an affiliation.
 - **Branches**: `claude/<topic>` (one per roadmap step) in addition to `<type>/<short-name>`, because the operator
   drives this repository from Claude Code cloud sessions, whose branches carry the `claude/` prefix
   (`.harness/config.json` › `branch_types`).

@@ -1,13 +1,22 @@
 <p align="center">
-  <img src="docs/assets/header.png" width="900" alt="gcp-inbox-butler banner: a pixel envelope with a bow tie sends dotted lines to five tasks (search and read, attachments, drafts, labels, filters as code) and answers &quot;send? [never]&quot;">
+  <img src="docs/assets/header.png" width="100%" alt="gcp-inbox-butler banner: Clawd, an orange pixel creature in a cleaning cap, sweeps stray mail, holds a labelled envelope next to a board of coloured labels (bills, travel, work, family, receipts, later) and a table of sorted piles, and answers &quot;delete? [never]&quot;">
 </p>
 
 <h1 align="center">gcp-inbox-butler</h1>
 
-<p align="center"><b>A guarded Gmail toolkit for AI agents and humans</b>: read, attachments, drafts, labels and filters as code, on your own Google Cloud OAuth client. It never sends and never deletes.</p>
+<p align="center">
+  <strong>A guarded Gmail toolkit for AI agents and humans, on your own Google Cloud OAuth client. It never sends and never deletes.</strong><br>
+  <sub>read · attachments · drafts · labels · filters as code · library, CLI and MCP server (stdio)</sub>
+</p>
 
 <p align="center">
-  <a href="https://github.com/francoisgn/gcp-inbox-butler/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/francoisgn/gcp-inbox-butler/ci.yml?branch=master&amp;label=CI&amp;logo=githubactions&amp;logoColor=white"></a>
+  <a href="https://buymeacoffee.com/francoisgn"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95-FFDD00?logo=buymeacoffee&amp;logoColor=black"></a>
+</p>
+
+<p align="center"><sub>English &nbsp;|&nbsp; license <a href="LICENSE">Apache-2.0</a></sub></p>
+
+<p align="center">
+  <a href="https://github.com/francoisgn/gcp-inbox-butler/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/francoisgn/gcp-inbox-butler/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <a href="pyproject.toml"><img alt="Python 3.11+, standard library only" src="https://img.shields.io/badge/Python-3.11%2B%20%C2%B7%20stdlib%20only-3776AB?logo=python&amp;logoColor=white"></a>
   <a href="https://developers.google.com/workspace/gmail/api/reference/rest"><img alt="Gmail API v1" src="https://img.shields.io/badge/Gmail%20API-v1-EA4335?logo=gmail&amp;logoColor=white"></a>
@@ -16,6 +25,7 @@
   <a href="https://github.com/francoisgn/belayline-agentic-harness"><img alt="Harness: Belayline" src="https://img.shields.io/badge/harness-Belayline-111111"></a>
 </p>
 
+> [!IMPORTANT]
 > **Status: v0.1 complete, not yet used on a real mailbox.** Every step is in review; the first real OAuth
 > authorisation and the gmailctl migration are done by the operator ([progress](#progress)). Not affiliated with Google.
 
@@ -29,7 +39,7 @@
   only with the id of a diff already shown. Imports an existing gmailctl config.
 - 🟠 **Mail content is data, never an instruction**: tools built on it must not act on what a message asks.
 
-## How it fits together
+## How it works
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
@@ -229,6 +239,24 @@ config holds real addresses: it is refused inside a git work tree.
 Then: replace the claude.ai Gmail connector and gmailctl for one real mailbox (import the gmailctl config, prove the
 `diff` is empty, retire gmailctl).
 
+## Source map
+
+<!-- readme:begin sitemap -->
+```text
+README.md              — this page
+AGENTS.md              — rules for coding agents (imports the Belayline harness)
+CLAUDE.md              — Claude Code entry point, project conventions and CI
+CONTRIBUTING.md        — how to contribute (issue, branch, checks, PR)
+LICENSE                — Apache-2.0
+THIRD_PARTY_NOTICES.md — notice for the gmailctl code the filters module ports
+pyproject.toml         — package metadata and tool configuration
+src/                   — the library `inbox_butler`; guard.py is the allowlist every request goes through
+tests/                 — unittest suite, Gmail API mocked
+docs/                  — decisions, lot and compliance templates, diagrams, banner and social preview sources
+scripts/               — local-check.sh, the same checks as CI
+```
+<!-- readme:end sitemap -->
+
 ## Development
 
 ```sh
@@ -255,3 +283,11 @@ check, a draft PR, a review). A change that relaxes a refusal of the allowlist w
 ## License
 
 [Apache-2.0](LICENSE).
+
+## Support
+
+<p align="center">
+  <a href="https://buymeacoffee.com/francoisgn"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95-FFDD00?logo=buymeacoffee&amp;logoColor=black"></a>
+</p>
+
+Bugs and ideas: [issues](https://github.com/francoisgn/gcp-inbox-butler/issues).
