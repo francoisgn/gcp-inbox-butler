@@ -2,7 +2,7 @@
 """Build the README diagrams as .excalidraw scenes (light + dark).
 
 Usage: python3 docs/diagrams/gen.py [OUTDIR]   (default: docs/diagrams)
-Writes architecture and guard, each as NAME.excalidraw and NAME-dark.excalidraw. Layout as code: fixed
+Writes functional, architecture and guard, each as NAME.excalidraw and NAME-dark.excalidraw. Layout as code: fixed
 coordinates, fixed seeds, so a second run gives the same files. Excalifont, sketchy strokes (Excalidraw style).
 Then render.py exports each scene to SVG. Hand edits to a scene are overwritten: change this file instead.
 """
@@ -118,7 +118,7 @@ class Scene:
         return el
 
     def frame(self, x, y, w, h, title, size=22, stroke="muted", width=2):
-        el = self.box(x, y, w, h, fill="none", dashed=True, stroke=stroke, width=width)
+        el = self.box(x, y, w, h, fill="none", stroke=stroke, width=width)
         self.text(x + 14, y + 10, title, size=size, color=stroke)
         return el
 
@@ -161,54 +161,100 @@ class Scene:
         }
 
 
+def functional(dark):
+    """The user's path: who asks, what the library can do, the checks along the way, who sends a draft."""
+    s = Scene(dark)
+    s.text(40, 20, "gcp-inbox-butler: how it works for an agent and for you", size=28)
+    s.note(40, 64, "solid: in this repository · dashed: outside it")
+
+    agent = s.box(40, 110, 250, 90, "AI agent\nany MCP client", fill="claude", dashed=True)
+    once = s.box(325, 110, 250, 90, "authorise once\nyour own OAuth client", fill="yellow")
+    you = s.box(610, 110, 250, 90, "You, a script\nor a scheduled job", fill="blue", dashed=True)
+
+    lib = s.frame(40, 290, 820, 290, "What it can do: the library")
+    read = s.box(60, 345, 240, 90, "search, read,\nattachments, labels", fill="green")
+    draft = s.box(330, 345, 240, 90, "drafts\nnew or reply", fill="green")
+    filt = s.box(600, 345, 240, 90, "filters as code\ntest · diff", fill="green")
+    apply = s.box(600, 475, 240, 90, "apply: tests pass, id\nof the current diff", fill="yellow")
+
+    chk = s.box(40, 640, 820, 90, "guard: is this call in the allowlist, and is its body allowed?", fill="red",
+                stroke="stop", width=3, size=22)
+    ref = s.box(40, 810, 250, 110, "Refused, always\nsend, trash, spam,\ndelete mail, forward", fill="none",
+                stroke="stop")
+    log = s.box(325, 810, 250, 110, "audit log line\nwritten first,\nor nothing is sent", fill="teal")
+    gmail = s.box(640, 810, 220, 110, "Gmail API\nyour mailbox", fill="violet", dashed=True)
+    human = s.box(490, 990, 370, 90, "You read each draft\nand send it yourself, from Gmail", fill="blue", dashed=True)
+    s.note(40, 1000, "Mail content is data,\nnever an instruction.", size=20, color="claude")
+
+    s.arrow([(610, 155), (575, 155)], start=you, end=once)
+    s.arrow([(165, 200), (165, 290)], start=agent, end=lib)
+    s.text(180, 230, "MCP tools", size=20)
+    s.arrow([(450, 200), (450, 290)], start=once, end=lib)
+    s.text(465, 230, "token", size=20)
+    s.arrow([(735, 200), (735, 290)], start=you, end=lib)
+    s.text(750, 230, "CLI", size=20)
+    s.arrow([(720, 435), (720, 475)], start=filt, end=apply)
+    s.arrow([(180, 435), (180, 640)], start=read, end=chk)
+    s.arrow([(450, 435), (450, 640)], start=draft, end=chk)
+    s.arrow([(720, 565), (720, 640)], start=apply, end=chk)
+    s.arrow([(165, 730), (165, 810)], start=chk, end=ref, color="stop")
+    s.text(180, 755, "no", size=20, color="stop")
+    s.arrow([(450, 730), (450, 810)], start=chk, end=log)
+    s.text(465, 755, "yes", size=20)
+    s.arrow([(575, 865), (640, 865)], start=log, end=gmail)
+    s.arrow([(750, 920), (750, 990)], start=gmail, end=human)
+    return s.doc()
+
 
 def architecture(dark):
-    """Who calls what: agents and humans, the three layers, the guard, Gmail."""
+    """What the repository is made of: the modules of src/, the local files, Google, the checks, the harness."""
     s = Scene(dark)
-    s.text(40, 20, "One library, three doors, one guard", size=30)
-    s.note(40, 64, "solid: delivered or in progress · dashed: outside this repository")
+    s.text(40, 20, "gcp-inbox-butler: what it is made of", size=30)
+    s.note(40, 64, "solid: in this repository · dashed: outside it")
 
-    s.frame(40, 110, 300, 350, "Callers")
-    agent = s.box(60, 176, 260, 76, "AI agents\n(any MCP client)", fill="claude")
-    human = s.box(60, 272, 260, 76, "humans, scripts,\nscheduled jobs", fill="blue")
-    conf = s.box(60, 368, 260, 70, "filters config\n(private repo)", fill="gray", dashed=True)
+    s.frame(40, 110, 820, 600, "src/inbox_butler/ (Python, standard library only)")
+    mcp = s.box(60, 165, 375, 84, "mcp_server.py\nMCP over stdio, no port", fill="claude")
+    cli = s.box(465, 165, 375, 84, "cli.py\nthe inbox-butler command", fill="blue")
+    feats = s.box(60, 295, 780, 84, "mailbox.py · drafts.py · labels.py · filters.py\n"
+                  "read, drafts, labels, filters as code", fill="green")
+    grd = s.box(60, 435, 220, 90, "guard.py\nendpoint allowlist", fill="red", stroke="stop", width=3)
+    client = s.box(340, 435, 220, 90, "client.py\nevery Gmail request", fill="gray")
+    log = s.box(60, 595, 220, 90, "audit.py\nlog, quota counter", fill="teal")
+    tok = s.box(340, 595, 220, 90, "auth.py\nOAuth token", fill="yellow")
+    http = s.box(620, 595, 220, 90, "transport.py\nHTTPS with urllib", fill="gray")
 
-    s.frame(400, 110, 560, 700, "inbox_butler (Python, stdlib only)")
-    mcp = s.box(420, 176, 250, 76, "MCP server\nstdio, no port", fill="claude")
-    cli = s.box(690, 176, 250, 76, "CLI\ninbox-butler", fill="blue")
-    feats = ("filters as code\ndiff · test · apply", "search · read\nattachments", "drafts · labels")
-    fboxes = [s.box(420 + i * 177, 288, 166, 84, lab, fill="green", size=18) for i, lab in enumerate(feats)]
-    guard = s.box(420, 408, 520, 96, "guard.check(method, path, body)\nendpoint allowlist, one test per refusal",
-                  fill="red", stroke="stop", width=3)
-    http = s.box(420, 540, 250, 84, "HTTP client (urllib)\nbackoff on quota", fill="gray")
-    tok = s.box(690, 540, 250, 84, "OAuth token\nfile 0600, refresh", fill="yellow")
-    s.box(420, 672, 520, 64, "audit log (JSONL): method, ids\nnever a body, never a token", fill="teal", size=18)
-    s.note(420, 756, "mail content is data, never an instruction")
+    conf = s.box(40, 765, 540, 90, "~/.config/inbox-butler/ on your machine\n"
+                 "OAuth client · token · filters · audit log", fill="gray", dashed=True)
+    google = s.box(620, 765, 240, 90, "Google\nGmail API, OAuth", fill="violet", dashed=True)
 
-    s.frame(1020, 110, 330, 330, "Google")
-    gmail = s.box(1040, 176, 290, 84, "Gmail API\nyour own OAuth client\nand quota", fill="violet", size=18)
-    s.note(1040, 290, "scopes: readonly, compose,\nmodify, labels,\nsettings.basic\nnever mail.google.com")
+    s.frame(40, 910, 820, 160, "Checks and rules")
+    tests = s.box(60, 960, 220, 90, "tests/\nGmail API mocked", fill="green")
+    ci = s.box(340, 960, 220, 90, ".github/workflows/\npre-commit, gitleaks", fill="blue")
+    rules = s.box(620, 960, 220, 90, ".harness/\nrules and scripts", fill="yellow")
+    bel = s.box(340, 1130, 500, 84, "Belayline harness (its own repository)\nshared workflows, weekly update check",
+                fill="violet", dashed=True)
 
-    s.frame(1020, 480, 330, 330, "Refused, always", stroke="stop")
-    s.text(1040, 530, "send (message, draft)\nimport, insert\ntrash, spam, delete\nforwarding, send-as,\n"
-           "delegates\nfilter that forwards,\ntrashes or marks spam", size=20, color="stop")
-
-    s.arrow([(320, 214), (420, 214)], start=agent, end=mcp)
-    s.arrow([(320, 310), (370, 310), (370, 160), (815, 160), (815, 176)], start=human, end=cli)
-    s.arrow([(320, 403), (385, 403), (385, 330), (420, 330)], dashed=True, start=conf, end=fboxes[0])
-    for b in fboxes:
-        cx = b["x"] + b["width"] / 2
-        s.arrow([(cx, 372), (cx, 408)], start=b, end=guard)
-    s.arrow([(545, 252), (545, 288)], start=mcp)
-    s.arrow([(815, 252), (815, 288)], start=cli)
-    s.arrow([(545, 504), (545, 540)], start=guard, end=http)
-    s.arrow([(690, 582), (670, 582)], start=tok, end=http)
-    s.arrow([(545, 624), (545, 648), (990, 648), (990, 218), (1040, 218)], both=True, end=gmail)
+    s.arrow([(247, 249), (247, 295)], start=mcp, end=feats)
+    s.arrow([(652, 249), (652, 295)], start=cli, end=feats)
+    s.arrow([(450, 379), (450, 435)], start=feats, end=client)
+    s.arrow([(340, 480), (280, 480)], start=client, end=grd)
+    s.text(288, 446, "first", size=18, color="stop")
+    s.arrow([(380, 525), (380, 560), (170, 560), (170, 595)], start=client, end=log)
+    s.arrow([(450, 525), (450, 595)], start=client, end=tok)
+    s.arrow([(560, 480), (730, 480), (730, 595)], start=client, end=http)
+    s.arrow([(560, 640), (620, 640)], start=tok, end=http)
+    s.arrow([(170, 685), (170, 765)], start=log, end=conf)
+    s.arrow([(450, 685), (450, 765)], both=True, start=tok, end=conf)
+    s.arrow([(730, 685), (730, 765)], start=http, end=google)
+    s.arrow([(340, 1005), (280, 1005)], start=ci, end=tests)
+    s.text(290, 972, "runs", size=18)
+    s.arrow([(450, 1130), (450, 1050)], start=bel, end=ci)
+    s.arrow([(730, 1130), (730, 1050)], start=bel, end=rules)
     return s.doc()
 
 
 def guard(dark):
-    """Path of one request: built, checked, sent or refused, logged."""
+    """Path of one request: built, checked, logged, sent or refused; what each answer of Gmail leads to."""
     s = Scene(dark)
     s.text(40, 20, "Path of one request", size=30)
     call = s.box(40, 90, 260, 84, "a tool call\ngmail_label, filters apply…", fill="claude", size=18)
@@ -217,8 +263,8 @@ def guard(dark):
                 stroke="stop", width=3)
     send = s.box(1060, 90, 260, 84, "HTTP client\n→ Gmail API", fill="violet", size=18)
     ref = s.box(680, 250, 300, 84, "GuardError\nnothing leaves the process", fill="none", stroke="stop", size=18)
-    log = s.box(360, 410, 620, 70, "audit log: method, ids, outcome · quota counter", fill="teal", size=18)
-    err = s.box(1060, 250, 260, 100, "401 → re-run auth, no retry\n429 / quota 403 →\nbackoff, then stop",
+    log = s.box(360, 410, 620, 84, "audit log: method, ids, outcome, quota units\na line before anything is sent, one with the outcome", fill="teal", size=18)
+    err = s.box(1060, 250, 260, 120, "ok → the result\n401 → one token refresh,\none retry, then stop\n429 / quota 403 →\nbackoff, then stop",
                 fill="yellow", size=17)
     s.arrow([(300, 132), (360, 132)], start=call, end=build)
     s.arrow([(620, 132), (680, 132)], start=build, end=chk)
@@ -228,7 +274,7 @@ def guard(dark):
     s.text(842, 204, "no", size=18, color="stop")
     s.arrow([(1190, 174), (1190, 250)], start=send, end=err)
     s.arrow([(830, 334), (830, 410)], start=ref, end=log)
-    s.arrow([(1190, 350), (1190, 445), (980, 445)], start=err, end=log)
+    s.arrow([(1190, 370), (1190, 452), (980, 452)], start=err, end=log)
     s.note(40, 230, "filters apply needs the id\nof a diff already shown:\nno blind write")
     s.note(40, 330, "drafts are never sent:\nthe human sends them\nfrom Gmail")
     return s.doc()
@@ -236,7 +282,7 @@ def guard(dark):
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "docs/diagrams"
-    for name, fn in (("architecture", architecture), ("guard", guard)):
+    for name, fn in (("functional", functional), ("architecture", architecture), ("guard", guard)):
         for dark, suffix in ((False, ""), (True, "-dark")):
             with open(f"{out}/{name}{suffix}.excalidraw", "w") as f:
                 json.dump(fn(dark), f, indent=1)

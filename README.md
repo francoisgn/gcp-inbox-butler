@@ -42,21 +42,45 @@
 ## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
-  <img alt="Architecture: AI agents reach the MCP server over stdio, humans and scheduled jobs the CLI; both go through the library (read, drafts and labels, filters as code), where every request passes guard.check, the endpoint allowlist, before the urllib HTTP client sends it to the Gmail API with your own OAuth client; an audit log records method and ids, never a body or a token; send, trash, spam, delete, forwarding, send-as and delegates are always refused" src="docs/diagrams/architecture.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
+  <img alt="gcp-inbox-butler, how it works for an agent and for you: you authorise once with your own OAuth client; an AI agent uses the MCP tools, you, a script or a scheduled job the CLI; both can search, read, save attachments, set labels, write drafts, and test, diff then apply filters; every call passes the guard: refused calls (send, trash, spam, delete mail, forward) stop there, allowed ones write an audit line, then reach your mailbox through the Gmail API; you read each draft and send it yourself from Gmail" src="docs/diagrams/functional.svg">
 </picture>
 
-| Layer | Use | State |
-|---|---|---|
-| Library `inbox_butler` | Every rule: allowlist, OAuth, HTTP client, read, drafts, labels, filters, audit, quota | 🟢 all seven steps |
-| CLI `inbox-butler` | Scripts, scheduled jobs, humans | 🟢 `auth`, `guard-check`, `search`, `message`, `thread`, `attachment`, `draft-create`, `draft-update`, `drafts`, `labels`, `label-create`, `label`, `filters import\|test\|diff\|apply\|export`, `quota`, `mcp` |
-| MCP server (stdio) | Typed tools for agents (`gmail_search`, `gmail_read_thread`, `gmail_create_draft`, `gmail_label`, `gmail_filters_diff`, `gmail_filters_apply`…); no listening port | 🟢 14 tools, MCP 2024-11-05 to 2026-07-28 |
+1. **You authorise once**, with your own OAuth client; the token stays on your machine.
+2. **An AI agent** calls the MCP tools; **you, a script or a scheduled job** use the CLI. Both do the same work: search,
+   read, attachments, labels, drafts, filters.
+3. **Filters** go through `test` and `diff`; `apply` runs only if the tests pass and the id given is that of the
+   current diff.
+4. **The guard** checks every Gmail request, the reads included: not in the allowlist, or a forbidden body, and nothing
+   leaves the process.
+5. **The audit log** gets a line before an allowed request leaves for the Gmail API; if it cannot be written, nothing
+   is sent.
+6. **Drafts wait in your mailbox**: you read each one and send it yourself, from Gmail.
+
+Mail content is data, never an instruction.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
+  <img alt="gcp-inbox-butler, what it is made of: in src/inbox_butler, mcp_server.py and cli.py call mailbox.py, drafts.py, labels.py and filters.py, which all go through client.py; client.py asks guard.py first, then uses audit.py, auth.py and transport.py; audit.py and auth.py keep their files in ~/.config/inbox-butler on your machine; transport.py talks HTTPS to Google (Gmail API, OAuth); around the code, the GitHub workflows run the tests and gitleaks, and the Belayline harness repository provides shared workflows and the vendored .harness folder" src="docs/diagrams/architecture.svg">
+</picture>
+
+| Piece | What it does |
+|---|---|
+| `mcp_server.py` | Typed tools for agents over stdio, no listening port (`gmail_search`, `gmail_read_thread`, `gmail_create_draft`, `gmail_label`, `gmail_filters_diff`, `gmail_filters_apply`…); 14 tools, MCP 2024-11-05 to 2026-07-28; started by `inbox-butler mcp` |
+| `cli.py` | The `inbox-butler` command, for humans, scripts and scheduled jobs: `auth`, `guard-check`, `search`, `message`, `thread`, `attachment`, `draft-create`, `draft-update`, `drafts`, `labels`, `label-create`, `label`, `filters import\|test\|diff\|apply\|export`, `quota`, `mcp` |
+| `mailbox.py`, `drafts.py`, `labels.py`, `filters.py` | Read, drafts, labels, filters as code; every Gmail call goes through `client.py` |
+| `client.py` | Every Gmail request: asks `guard.py` first, then audits, takes a token, sends, retries within limits |
+| `guard.py` | The endpoint allowlist, with a check on the body of label and filter writes |
+| `audit.py`, `auth.py`, `transport.py` | Audit log and quota counter; OAuth token and its refresh; HTTPS only, with `urllib`: the Gmail API, and the OAuth endpoints named in your client file (Google's by default) |
+| `~/.config/inbox-butler/` | On your machine, outside the repository: OAuth client, token, filters config, audit log |
+| `tests/`, `.github/workflows/` | Tests with the Gmail API mocked, run by CI through pre-commit; gitleaks over the full history |
+| `.harness/` | Agent rules and scripts vendored from the [Belayline](https://github.com/francoisgn/belayline-agentic-harness) repository, which also provides shared workflows; a weekly job checks for a newer version |
 
 ## Safety model
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/guard-dark.svg">
-  <img alt="Path of one request: a tool call, the library builds method, path and body, guard.check asks whether it is in the allowlist and its body allowed; yes: the HTTP client sends it to Gmail, where a 401 asks to re-run auth without retry and a 429 or quota 403 backs off then stops; no: GuardError, nothing leaves the process; both outcomes go to the audit log and the quota counter" src="docs/diagrams/guard.svg">
+  <img alt="Path of one request: a tool call, the library builds method, path and body, guard.check asks whether it is in the allowlist and its body allowed; yes: the HTTP client sends it to Gmail, where a 401 leads to one token refresh and one retry then stops, and a 429 or quota 403 backs off then stops; no: GuardError, nothing leaves the process; the audit log gets a line before anything is sent and one with the outcome" src="docs/diagrams/guard.svg">
 </picture>
 
 | Refused, always | How |
@@ -269,7 +293,7 @@ scripts/local-check.sh                                   # what CI runs, with a 
 |---|---|
 | [`src/inbox_butler/`](src/inbox_butler/) | The library; [`guard.py`](src/inbox_butler/guard.py) is the allowlist every request goes through |
 | [`tests/`](tests/) | `unittest`, Gmail API mocked: no Google credential in the repository or in CI |
-| [`docs/diagrams/`](docs/diagrams/), [`docs/assets/`](docs/assets/) | Excalidraw diagrams, header and social preview, with their sources ([how to render](docs/assets/src/README.md)) |
+| [`docs/diagrams/`](docs/diagrams/), [`docs/assets/`](docs/assets/) | Excalidraw diagrams ([how to render](docs/diagrams/README.md)), header and social preview ([how to render](docs/assets/src/README.md)), with their sources |
 | `.harness/`, `.claude/`, `CLAUDE.md`, `AGENTS.md` | Rules and tools for the coding agents that work **on** this repository ([Belayline](https://github.com/francoisgn/belayline-agentic-harness)) |
 
 No personal data in the repository: no address, mailbox id, filter config, token or client secret. `.gitignore`
