@@ -42,7 +42,7 @@ Update a diagram in the same commit as the change it describes. No personal data
 
 ## Header and social preview (`docs/assets/`)
 
-`header.svg` is the source of `header.png` (README banner, 2560×720, 2x) and `social-preview.html` the source of
+`banner.svg` is the source of `banner.png` (README banner, 2560×720, 2x) and `social-preview.html` the source of
 `social-preview.png` (1280×640, uploaded by hand in Settings → General → Social preview). Both are hand-written,
 self-contained (JetBrains Mono embedded, SIL OFL 1.1): no network at render time. The scene (Clawd the cleaner,
 the board of coloured labels, the table of sorted stacks) and the palette are shared by both files: change them
