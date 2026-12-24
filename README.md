@@ -71,7 +71,7 @@ Mail content is data, never an instruction.
 | `mailbox.py`, `drafts.py`, `labels.py`, `filters.py` | Read, drafts, labels, filters as code; every Gmail call goes through `client.py` |
 | `client.py` | Every Gmail request: asks `guard.py` first, then audits, takes a token, sends, retries within limits |
 | `guard.py` | The endpoint allowlist, with a check on the body of label and filter writes |
-| `audit.py`, `auth.py`, `transport.py` | Audit log and quota counter; OAuth token and its refresh; HTTPS with `urllib`, to Google only: Gmail API and OAuth |
+| `audit.py`, `auth.py`, `transport.py` | Audit log and quota counter; OAuth token and its refresh; HTTPS only, with `urllib`: the Gmail API, and the OAuth endpoints named in your client file (Google's by default) |
 | `~/.config/inbox-butler/` | On your machine, outside the repository: OAuth client, token, filters config, audit log |
 | `tests/`, `.github/workflows/` | Tests with the Gmail API mocked, run by CI through pre-commit; gitleaks over the full history |
 | `.harness/` | Agent rules and scripts vendored from the [Belayline](https://github.com/francoisgn/belayline-agentic-harness) repository, which also provides shared workflows; a weekly job checks for a newer version |
