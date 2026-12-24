@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.png" width="100%" alt="gcp-inbox-butler banner: Clawd, an orange pixel creature in a cleaning cap, sweeps stray mail, holds a labelled envelope next to a board of coloured labels (bills, travel, work, family, receipts, later) and a table of sorted piles, and answers &quot;delete? [never]&quot;">
+  <img src="docs/assets/banner.png" width="100%" alt="gcp-inbox-butler banner: Clawd, an orange pixel creature in a cleaning cap, sweeps stray mail, holds a labelled envelope next to a board of coloured labels (bills, travel, work, family, receipts, later) and a table of sorted piles, and answers &quot;delete? [never]&quot;">
 </p>
 
 <h1 align="center">gcp-inbox-butler</h1>

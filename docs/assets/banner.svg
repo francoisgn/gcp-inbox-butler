@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-labelledby="t d">
   <title id="t">gcp-inbox-butler</title>
   <desc id="d">Clawd, an orange pixel creature in a blue cleaning cap, sweeps loose mail off the floor with a broom and holds an envelope with a blue label; behind him a board of coloured label tags (bills, travel, work, family, receipts, later) and a table of neatly sorted, labelled stacks. A bubble asks "delete?" and answers "[never]".</desc>
-  <!-- README banner, hand-written. Rendered to header.png (2x) by docs/assets/src/render-visuals.sh.
+  <!-- README banner, hand-written. Rendered to banner.png (2x) by docs/assets/src/render-visuals.sh.
        Clawd, the scene and the palette are shared with social-preview.html: change both together.
        Font: JetBrains Mono (SIL OFL 1.1), latin subset embedded so the render never depends on installed fonts. -->
   <defs>
