@@ -20,15 +20,16 @@ References: `.harness/docs/CONVENTIONS.md` (§Pull requests, §Ledger, §GitHub 
    same commits; **README**: `/readme-update` (the lot's row in the progress table, badges, architecture diagram if
    the modules or flows changed; `.harness/docs/README-STANDARD.md`). Version and ledger files (CHANGELOG, What's
    New…) **not** touched.
-3. **Adversarial review** (the intent review: "does the change do what the issue asks?"): a fresh subagent,
-   **of another model** than the author (the model that wrote the code; pass `model` explicitly, the agent pins none), read-only, **isolated from your context**, receives only the diff
-   (`git diff origin/<integration>...HEAD`), the spec, `ESSENTIALS.md`, `LESSONS.md`, with the instruction from
-   ORCHESTRATION.md §3. Never your conclusions. If it cannot be isolated it gives no verdict and the PR is not
-   Ready. Post its verdict on the PR. Fix each High/Medium finding in **one** commit, have it rechecked: a round
-   with no finding on the current head ends the loop (one clean round, within 3 cycles); list settled findings in
-   the PR with their outcome tag (`[fixed]`, `[declined: false positive]`, `[declined: not worth it]`, `[deferred: #n]`), not reopened
-   without new evidence. A lot that stays big says why in one line of the PR. The code review (diff only) is the
-   review service's, on the ready PR; without one, the AI review workflow or a human does it and the PR says which.
+3. **Adversarial review** (intent review): a fresh subagent, **of another model** than the author (pass `model`
+   explicitly: the agent pins none), read-only, **isolated from your context**, receives only the diff (`git diff
+   origin/<integration>...HEAD`), the spec, `ESSENTIALS.md`, `LESSONS.md`, with the instruction from ORCHESTRATION.md
+   §3. Never your conclusions. If it cannot be isolated it gives no verdict and the PR is not Ready. Post on the PR only
+   its verdict block, nothing if a marker is missing (REVIEW-ROUNDS §Traceability). Fix each High/Medium finding in
+   **one** commit, have it rechecked: a round with no finding on the current head ends the loop (one clean round, within
+   3 cycles); list settled findings in the PR with their outcome tag (`[fixed]`, `[declined: false positive]`,
+   `[declined: not worth it]`, `[deferred: #n]`), not reopened without new evidence. A lot that stays big says why in
+   one line of the PR. The code review (diff only) is the review service's, on the ready PR; without one, the AI review
+   workflow or a human does it and the PR says which.
 4. **Commits**: atomic per issue, in the project's language and style (`git log`), session attribution at the end of
    the message, trailer `Agent: <identifier>`.
 5. **Push and PR**: the work has already been pushed often to the draft PR (otherwise: push and open it as a draft to

@@ -2,7 +2,7 @@
 """Merge gate: says "this PR may be merged now", or exactly why not (CONVENTIONS.md §Pull requests, merge).
 
 Read-only: it never merges. One line per check, `ok`, `missing` or `unchecked` (could not be read):
-  PR open · not a draft · mergeable · CI green on the head sha (check runs and commit statuses)
+  PR open · not a draft · mergeable · CI green on the head sha (the latest run of each check, #249; commit statuses)
   adversarial review APPROVED naming the head sha (an APPROVED on another sha is a "stale approval")
   Only a verdict (review or comment) or a report comment whose author has `verdict_permission` (default write) counts;
   the others are printed as ignored. An author whose permission cannot be read or understood (deleted account, unknown
@@ -42,7 +42,11 @@ Exit codes: 0 may merge (the expected head sha is printed: pass it to the merge,
 3 waiting: the only missing line is CI still running on the head (the workflow sets a pending status).
 Config (`.harness/config.json` › `merge_gate`, every key optional): `required_labels` (default none),
 `security_labels` (default ["type: security"]), `body_lines` (subset of issue, claim, docs, models; default all four);
-`accept_base_merges` and `accept_nits` (default true), `nit_max_files` (3), `nit_max_lines` (20),
+`accept_base_merges` and `accept_nits` (default true), `approval_survives_base_merges` (default false; true: a
+two-parent base merge keeps the approval as long as the merged parent is on the base branch, #243; nothing inside the
+merge commit is reviewed, a conflict resolution or a file added in it included),
+`nit_max_files` (3), `nit_max_lines` (20), `merge_method` (merge, squash or rebase: the project's, printed in the REST
+merge call; unset, the call shows `MERGE_METHOD`, to replace by the project's: GitHub refuses it as it is),
 `override_permission` (none, read, triage, write, maintain, admin; default admin), `verdict_permission` (same
 scale; default write; an unknown value means write; below write, on a public repository, anyone's verdict counts); `bypass_label` (default
 "review: bypass"), `no_review_paths` (human docs it covers: README, docs/*.md, images under docs/; [] switches it off),
@@ -60,7 +64,11 @@ API (REST, 2022-11-28): GET /repos/{o}/{r}/pulls/{n} (docs.github.com/en/rest/pu
 keeps maintain and triage) for an override and for each verdict's author, with batches on
 /pulls?state=open&base={branch} (rest/pulls/pulls#list-pull-requests). Review threads: the REST review comments
 carry no resolution state, so they are read through GraphQL, POST /graphql, `PullRequest.reviewThreads.isResolved`
-(docs.github.com/en/graphql/reference/pulls); if that query fails, the line is `unchecked`. Standard library only.
+(docs.github.com/en/graphql/reference/pulls). When GraphQL is refused (HTTP 401, 403, 404, 405 or 407, or a connection
+failure that is not a timeout: sandboxed cloud sessions, #243), the threads are read from GET /pulls/{n}/comments
+(rest/pulls/comments, `in_reply_to_id`): a thread counts as answered when the PR's author opened or replied in it, a
+security thread stays open; any other failure leaves the line `unchecked`. Known gaps of the fallback: a GraphQL
+secondary rate limit (403) is taken as a refusal; a single connection reset falls back once. Standard library only.
 """
 import argparse
 import fnmatch
@@ -151,22 +159,43 @@ issue_line = _load_issue_line()
 
 
 class FetchError(Exception):
-    """The API could not be read (network, HTTP error, invalid JSON)."""
+    """The API could not be read (network, HTTP error, invalid JSON). `status`: the HTTP status, None when no answer
+    came; `network`: the connection failed; `timeout`: no answer in time."""
+
+    def __init__(self, message, status=None, network=False, timeout=False):
+        super().__init__(message)
+        self.status, self.network, self.timeout = status, network, timeout
+
+
+# A call the environment refuses rather than fails (#243): sandboxed sessions get these for GraphQL, then the review
+# threads are read from REST. A timeout or a server error (5xx) is a failure: the line stays unchecked.
+REFUSAL_STATUSES = (401, 403, 404, 405, 407)
+
+
+def refused(e):
+    """True when `e` is a refusal: HTTP 401/403/404/405/407, or a connection that failed without timing out."""
+    return e.status in REFUSAL_STATUSES or (e.network and not e.timeout)
 
 
 def github(token):
     """HTTP function `http(path, payload=None) -> JSON` (GET, or POST of `payload`); the tests inject their own."""
     def http(path, payload=None):
         data = None if payload is None else json.dumps(payload).encode()
-        req = urllib.request.Request(API + path, data=data, headers={
-            "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "belayline-merge-gate"})
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "belayline-merge-gate"}
+        if data is not None:  # urllib would send a form type, which an agent proxy refuses (415)
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(API + path, data=data, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return json.loads(resp.read() or b"null")
         except urllib.error.HTTPError as e:
-            raise FetchError(f"{path}: HTTP {e.code} {e.read().decode(errors='replace')[:300]}") from None
-        except (urllib.error.URLError, OSError, ValueError) as e:
+            raise FetchError(f"{path}: HTTP {e.code} {e.read().decode(errors='replace')[:300]}", status=e.code) from None
+        except (urllib.error.URLError, OSError) as e:
+            reason = getattr(e, "reason", e)
+            raise FetchError(f"{path}: {e}", network=True,
+                             timeout=isinstance(reason, TimeoutError) or "timed out" in str(e)) from None
+        except ValueError as e:
             raise FetchError(f"{path}: {e}") from None
     return http
 
@@ -207,16 +236,67 @@ def review_threads(http, repo, number):
     return threads
 
 
+def rest_threads(http, repo, number, author):
+    """Threads of the PR's review comments (REST), for when GraphQL is refused (#243): [(path, url, body of the first
+    comment, answered)]. REST carries no resolution state, so a thread counts as answered when the PR's author opened
+    it or replied in it."""
+    comments = paged(http, f"/repos/{repo}/pulls/{number}/comments?per_page={PER_PAGE}")
+    threads = {}
+    for c in comments:
+        root = c.get("in_reply_to_id") or c.get("id")
+        threads.setdefault(root, []).append(c)
+    out = []
+    for root, items in threads.items():
+        first = next((c for c in items if c.get("id") == root), items[0])
+        answered = any((c.get("user") or {}).get("login") == author for c in items) if author else False
+        out.append((first.get("path") or "?", first.get("html_url") or "", first.get("body") or "", answered))
+    return out
+
+
+def check_threads(http, repo, number, pull):
+    """(state, detail) of the review threads: GraphQL (resolved or not); when GraphQL is refused, REST (answered by
+    the PR's author or not, and a security thread stays open: the operator decides)."""
+    try:
+        threads = [t for t in review_threads(http, repo, number) if not t.get("isResolved")]
+    except FetchError as e:
+        if not refused(e):
+            return UNCHECKED, f"{e} (GraphQL is the only source of thread resolution)"
+        try:
+            rest = rest_threads(http, repo, number, (pull.get("user") or {}).get("login"))
+        except FetchError as e2:
+            return UNCHECKED, f"GraphQL refused, review comments unreadable ({e2})"
+        security = [t for t in rest if SECURITY_RE.search(t[2])]
+        open_ = [t for t in rest if not t[3] or t in security]
+        if not open_:
+            return OK, (f"{len(rest)} thread(s) answered by the PR's author (REST: GraphQL refused, resolution not "
+                        "readable)" if rest else "no review comment (REST: GraphQL refused)")
+        return MISSING, (f"{len(open_)} open (REST: GraphQL refused; a thread counts as answered when the PR's author "
+                         f"opened or replied in it): {'; '.join(f'{t[0]} {t[1]}'.strip() for t in open_)}"
+                         + ("; a security thread: the operator decides" if security else ""))
+    detail = []
+    for t in threads:
+        first = ((t.get("comments") or {}).get("nodes") or [{}])[0] or {}
+        detail.append(f"{t.get('path', '?')} {first.get('url', '')}".strip())
+    security = any(SECURITY_RE.search((((t.get("comments") or {}).get("nodes") or [{}])[0] or {})
+                                      .get("body") or "") for t in threads)
+    return (OK, "") if not threads else (MISSING, f"{len(threads)} open: {'; '.join(detail)}"
+                                         + ("; a security thread: the operator decides" if security else ""))
+
+
 def _labels(pull):
     return [lb["name"] if isinstance(lb, dict) else lb for lb in pull.get("labels", [])]
 
 
+latest_runs = flow.latest_runs   # the rule is shared with orch-state.py (#280)
+
+
 def check_ci(http, repo, sha, ignore=()):
-    """(state, detail) of CI on `sha`: check runs (but the gate's own job, `ignore`) and commit statuses."""
+    """(state, detail) of CI on `sha`: the latest run of each check (but the gate's own job, `ignore`) and commit
+    statuses (the combined status already keeps the latest per context)."""
     red, pending, errors, seen = [], [], [], 0
     try:
         runs = paged(http, f"/repos/{repo}/commits/{sha}/check-runs?per_page={PER_PAGE}", key="check_runs")
-        runs = [r for r in runs if (r.get("name") or "") not in ignore]
+        runs = latest_runs([r for r in runs if (r.get("name") or "") not in ignore])
         seen += len(runs)
         for r in runs:
             if r.get("status") != "completed":
@@ -375,7 +455,7 @@ def after_approval(http, repo, pull, commits, approved, verdict_body, gate):
 
 def _walk(http, repo, pull, commits, idx, approved_full, verdict_body, gate, base_ref):
     """The walk of `after_approval` over the commits after the approved one (raises TooLarge)."""
-    merges, nits, approved_files, nit_files, nit_lines = 0, 0, None, set(), 0
+    merges, nits, approved_files, nit_files, nit_lines, survives = 0, 0, None, set(), 0, False
     for prev, c in zip(commits[idx:], commits[idx + 1:]):
         sha, parents = c.get("sha", ""), [p.get("sha") for p in c.get("parents") or []]
         message = ((c.get("commit") or {}).get("message") or "").strip()
@@ -383,6 +463,15 @@ def _walk(http, repo, pull, commits, idx, approved_full, verdict_body, gate, bas
             on_base = (http(f"/repos/{repo}/compare/{base_ref}...{parents[1]}") or {}).get("status") if base_ref else None
             if on_base not in ("identical", "behind"):
                 return False, f"merge {sha[:7]} brings {parents[1][:7]}, which is not on {base_ref}"
+            if gate.get("approval_survives_base_merges") is True:
+                # Opt-in (#243, operator decision 2026-12-10): a PR must never stay blocked by a conflict, so a base
+                # merge keeps the approval even when a conflict was resolved in it. Checked: two parents exactly, the
+                # merged one on the base. Not checked: anything inside the merge commit (a resolution, an added file).
+                if len(parents) != 2:
+                    return False, (f"merge {sha[:7]} has {len(parents)} parents (approval_survives_base_merges takes "
+                                   "a two-parent merge of the base only)")
+                merges, survives = merges + 1, True
+                continue
             theirs = {f.get("filename"): (f.get("sha"), f.get("status")) for f in _files(http, repo, prev["sha"], parents[1])}
             unlike = [f.get("filename") for f in _files(http, repo, prev["sha"], sha)
                       if theirs.get(f.get("filename")) != (f.get("sha"), f.get("status"))]
@@ -407,7 +496,8 @@ def _walk(http, repo, pull, commits, idx, approved_full, verdict_body, gate, bas
             nits += 1
         else:
             return False, ""
-    parts = ([f"{merges} base merge(s)"] if merges else []) + ([f"{nits} nit commit(s)"] if nits else [])
+    parts = ([f"{merges} base merge(s)" + (" (approval_survives_base_merges: conflicts not judged)" if survives else "")]
+             if merges else []) + ([f"{nits} nit commit(s)"] if nits else [])
     return True, " and ".join(parts) + " (#233)"
 
 
@@ -584,6 +674,8 @@ def load_config(path):
         if not isinstance(prefix, str) or not prefix.strip():
             raise ValueError(f"{path}: `batches.prefix` must be a non-empty string")
         gate["batch_prefix"] = prefix.strip()
+    if gate.get("merge_method") not in (None, "merge", "squash", "rebase"):
+        raise ValueError(f"{path}: `merge_gate.merge_method` must be merge, squash or rebase")
     return gate, bool((data.get("ledger") or {}).get("enabled"))
 
 
@@ -660,20 +752,7 @@ def evaluate(http, repo, number, gate, ledger, merged=False, ignore=()):
             (UNCHECKED, "the latest report's author permission is unreadable") if unread_wins(unread, kept) else
             check_questions(pull.get("body") or "", [c for _, c in kept]))
 
-    try:
-        threads = [t for t in review_threads(http, repo, number) if not t.get("isResolved")]
-    except FetchError as e:
-        add("no open review thread", (UNCHECKED, f"{e} (GraphQL is the only source of thread resolution)"))
-    else:
-        detail = []
-        for t in threads:
-            first = ((t.get("comments") or {}).get("nodes") or [{}])[0] or {}
-            detail.append(f"{t.get('path', '?')} {first.get('url', '')}".strip())
-        security = any(SECURITY_RE.search((((t.get("comments") or {}).get("nodes") or [{}])[0] or {})
-                                          .get("body") or "") for t in threads)
-        add("no open review thread", (OK, "") if not threads else
-            (MISSING, f"{len(threads)} open: {'; '.join(detail)}"
-             + ("; a security thread: the operator decides" if security else "")))
+    add("no open review thread", check_threads(http, repo, number, pull))
 
     head_ref = (pull.get("head") or {}).get("ref")
     if batch_key(head_ref, gate.get("batch_prefix")) and not batch_key((pull.get("base") or {}).get("ref"),
@@ -754,8 +833,9 @@ def run(argv=None, http=None, env=None, out=sys.stdout):
     if unchecked:
         say(f"⚠ could not check: {unchecked} line(s) unchecked. Never merge on this answer.")
         return EXIT_COULD_NOT_CHECK
-    say(f"✔ may merge: expected head {sha} (gh pr merge {a.pr} --match-head-commit {sha}, or `sha` in the "
-        "REST merge call)")
+    say(f"✔ may merge: expected head {sha} (gh pr merge {a.pr} --match-head-commit {sha}; without GraphQL: gh api -X "
+        f"PUT repos/{a.repo}/pulls/{a.pr}/merge -f merge_method={gate.get('merge_method') or 'MERGE_METHOD'} "
+        f"-f sha={sha})")
     return EXIT_MAY_MERGE
 
 

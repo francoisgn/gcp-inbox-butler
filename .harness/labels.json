@@ -11,7 +11,7 @@
   { "name": "type: docs", "color": "0075ca", "axis": "type", "aliases": ["docs"], "description": "README, docs/, CLAUDE.md, diagrams" },
   { "name": "type: chore", "color": "bfdadc", "axis": "type", "aliases": ["ci"], "description": "Workflows, tooling, quality, repository settings, release" },
   { "name": "type: security", "color": "b60205", "axis": "type", "aliases": ["sécurité"], "description": "Flaw or hardening (never any public detail: SECURITY.md)" },
-  { "name": "type: epic", "color": "5319e7", "axis": "type", "aliases": ["feedback"], "description": "Umbrella issue with sub-issues: lot (LOT-NNN in the title) or test feedback to triage" },
+  { "name": "type: epic", "color": "5319e7", "axis": "type", "aliases": ["feedback"], "description": "Umbrella issue or lot (LOT-NNN in the title; sub-issues optional) or test feedback to triage" },
 
   { "name": "priority: critical", "color": "7f0000", "axis": "priority", "description": "Data loss or crash: before anything else" },
   { "name": "priority: high", "color": "b60205", "axis": "priority", "aliases": ["P1 🔴"], "description": "Blocking or wrong result" },

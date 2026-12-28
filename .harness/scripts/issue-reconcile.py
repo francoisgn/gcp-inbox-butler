@@ -56,8 +56,8 @@ EPIC = "type: epic"
 EXEMPT = ("dependencies",)                        # as issue-hygiene.yml (`exempt-labels`)
 MEMBERS = ("OWNER", "MEMBER", "COLLABORATOR")
 STALE = datetime.timedelta(hours=24)
-CLAIM_RE = re.compile(r"/claim[ \t]+(\S+)")
-RELEASE_RE = re.compile(r"/(?:release|unclaim)(?:[ \t]+(\S+))?[ \t]*")
+CLAIM_RE = re.compile(r"^/claim[ \t]+(\S+)")
+RELEASE_RE = re.compile(r"^/(?:release|unclaim)(?:[ \t]+(\S+))?[ \t]*$")
 REF_RE = re.compile(r"(?<![\w/])#(\d+)\b")       # `#n` of this repository, not `owner/repo#n`
 
 # Same parser as issue-hygiene.yml, between `// begin blocker` and `// end blocker` (a test feeds both the same bodies)
@@ -79,11 +79,11 @@ def github(token):
     """HTTP function `http(path, method="GET", data=None) -> JSON` on the REST API (the tests inject their own)."""
     def http(path, method="GET", data=None):
         body = None if data is None else json.dumps(data).encode()
-        req = urllib.request.Request(API + path, data=body, method=method,
-                                     headers={"Authorization": f"Bearer {token}",
-                                              "Accept": "application/vnd.github+json",
-                                              "X-GitHub-Api-Version": "2022-11-28",
-                                              "User-Agent": "belayline-issue-reconcile"})
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "belayline-issue-reconcile"}
+        if body is not None:  # urllib would send a form type, which an agent proxy refuses (415)
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(API + path, data=body, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return json.loads(resp.read() or b"null")
@@ -138,7 +138,7 @@ def live_claim(comments):
             continue
         first = (c.get("body") or "").strip().splitlines()[:1]
         first = first[0].strip() if first else ""
-        claim, release = CLAIM_RE.fullmatch(first), RELEASE_RE.fullmatch(first)
+        claim, release = CLAIM_RE.match(first), RELEASE_RE.match(first)
         if claim and holder is None:
             holder = (claim.group(1), c.get("created_at") or "")
         elif release and holder and release.group(1) in (None, holder[0]):

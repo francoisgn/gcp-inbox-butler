@@ -53,20 +53,43 @@ Detail and promotions: [BRANCHING-RELEASE](BRANCHING-RELEASE.md).
   8. author and reviewer models; the generation line last.
 - Do not merge yourself unless the project's policy says otherwise (depending on the project: the maintainer merges,
   or the author merges a ready and approved PR, except for risky flows).
+- **`blocked` with every check green = a required context is MISSING, not an approval** (#313). Read the PR's
+  `mergeable_state` with the list of required checks, not with the reviews: GitHub shows the missing one as
+  "Expected — waiting for status to be reported" (`gh api repos/<o>/<r>/commits/<sha>/check-runs` lists what the
+  head actually has). The usual cause: the title, the body or a label was edited after "Ready for review", on a
+  project whose `harness.yml` is still started by those actions; a skipped caller publishes no `caller / called`
+  check run, and that run, being the latest check suite of the workflow, supersedes the green one. Re-running
+  either run does not help (the metadata run stays the latest).
+  **Workaround**: convert the PR to draft, then "Ready for review" again, which starts a full run. **Fix**: the
+  workflow that owns a required check must not be started by `edited`, `labeled`, `unlabeled` or `closed` at all —
+  the jobs that need those actions live in `harness-pr.yml`, which owns none
+  ([ADOPTION](ADOPTION.md#repository-settings-as-code)). Letting the caller run and skipping the job *inside* the
+  reusable workflow is **not** a fix: the nested context is then published `skipped`, which GitHub counts as
+  successful, so a label would clear a red scan. Suspect approvals only once the required contexts are all
+  present.
 - **Merge procedure** (whoever merges): run the gate, `python3 .harness/scripts/merge-gate.py <pr>` (read-only; `ok`
   / `missing` per line: draft, mergeable, CI green on the head, adversarial APPROVED naming the head (only a verdict
   or a report whose author has `merge_gate.verdict_permission`, default write, counts), open threads,
   `Open questions` of the report, `merge_gate` labels, body lines; with batches on, a slice needs no adversarial
-  verdict and a batch PR no open slice, §Batches). Merge only on "may merge", **with the head sha it
+  verdict and a batch PR no open slice, §Batches). CI green judges the latest run of each check (app and job name, #249): **give
+  each job that runs on PRs a unique name** across workflows; two runs of one name from different workflow runs that
+  overlap in time are both judged, and otherwise the later one decides. Merge only on "may merge", **with the head sha it
   prints** as the expected head (`gh pr merge <pr> --match-head-commit <sha>`); "could not check" (exit 2) is never a
   go. After an APPROVED, a merge of the base and declared `nits:` commits keep the approval ([REVIEW-ROUNDS](REVIEW-ROUNDS.md),
-  re-check after an approval). **Operator override** (#233): the operator may always merge past the gate, and the
+  re-check after an approval). Without GraphQL (sandboxed cloud sessions), the gate reads the review threads from REST
+  (answered when the PR's author opened it or replied in it, not resolved; a security thread stays open) and prints
+  the REST merge call (`gh api -X PUT repos/<o>/<r>/pulls/<n>/merge -f merge_method=<method> -f sha=<head>`, the
+  method from `merge_gate.merge_method`, the project's: merge, squash or rebase; unset, `MERGE_METHOD` to replace).
+  Known limit of that fallback: a thread still counts as answered after the reviewer writes again ("still broken"), when
+  the author opened it, or when "security" appears only in a reply. **Operator override** (#233): the operator may always merge past the gate, and the
   override is always annotated: a PR comment whose first line is `/merge-override <sha> <reason>` (reason
   mandatory; `merge_gate.override_permission`, default admin) turns the gate's answer into "may merge" for that head,
   the missing lines staying on record; the sha is required (the gate prints it), so an override never moves to another
-  head. With the `gate` job of `harness.yml`
-  (`merge-gate.yml`), the gate's answer is the commit status `merge-gate` (pending while only CI runs: add the `workflow_run` trigger on your CI workflows so it updates
-  when CI finishes), which can be a
+  head. With the `gate` job of `harness-pr.yml`
+  (`merge-gate.yml`, #313), the gate's answer is the commit status `merge-gate` (pending while only CI runs: add the `workflow_run` trigger on your CI workflows so it updates
+  when CI finishes). The status is
+  scoped to PRs into the integration branch, `hotfix/*` PRs and batch slices: on any other PR (a promotion) only a
+  green one is published, never a red one (#299). It can be a
   required check of the integration branch: pin its source to GitHub Actions, since anyone with write access can post a
   status (`repo-settings.py` pins it when `.github/repo-settings.json` lists the check, [ADOPTION](ADOPTION.md)
   §Repository settings "as code"). A merge made without the gate and without an override gets a comment asking the operator for the reason, and
@@ -383,7 +406,7 @@ or a screenshot; a stylised mock-up that conveys the intent is fine):
 
 | Image | File | Format | Where it is used |
 |---|---|---|---|
-| **Banner** | `docs/assets/banner.svg` (or `.png`) | wide (about 3:1), readable at 800 px wide, clean background (light and dark themes), alt text that describes it | first image of `README.md`, under the title |
+| **Banner** | `docs/assets/header.png` (a 1280×360 source rendered at 2x; `banner.svg` or `banner.png` still accepted) | wide (about 3:1), readable at 800 px wide, clean background (light and dark themes), alt text that describes it | first image of `README.md`, above the centred title (`readme-check.py` › `header.banner` reports one placed after it) |
 | **Social preview** | `docs/assets/social-preview.png`, its source next to it (`.svg` or other) | PNG **1280×640**, under 1 MB, the essentials more than 40 px from the edges | preview of the repository link (social networks, messaging apps) |
 
 - Both share the same motif and the same project name. Text: one sentence of intent, **or** one sentence plus up to

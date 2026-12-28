@@ -56,11 +56,15 @@ An agent does not guess an intent: it reads it. Every work issue carries:
 |---|---|---|
 | `### Summary` | "As <who>, I want <X> to do <Y>, so that <benefit>" | As a reader, I want the thread to reload by itself every 2 min, so that I can follow a discussion without a gesture |
 | `### Error behaviours` | Each invalid input, external failure, limit → expected result | Network down: discreet banner, last content kept, new attempt at the next interval |
-| `### Acceptance criteria` | Given / When / Then, one test per criterion | Given an open thread, when 2 min pass, then a single request is sent (source: …) |
-| `### Test plan (TDD)` | The tests written first, one per criterion: level, fixture, why red today | Unit: `reloadThread` sends one request after 2 min (fake clock), red: no timer yet |
-| `### Definition of done` | What must be true to close | Tests green in CI, doc updated, adversarial review APPROVED, validated on iPhone |
+| `### Acceptance criteria` | Given / When / Then, one test per criterion. A change to what a user sees or does has at least one criterion that starts from the product's **real entry point** (release build, no debug flag or fixture) and names the path; "Not applicable (<reason>)" for a project with no user interface | Given the app launched normally, when I open Settings › Accounts, then "Add a bank" is listed (source: …) |
+| `### Test plan (TDD)` | The tests written first, one per criterion, **each at its criterion's level** (§2 ter): level, fixture, why red today | Unit: `reloadThread` sends one request after 2 min (fake clock), red: no timer yet |
+| `### Definition of done` | What must be true to close; for a user-facing change, "reachable from the product's real entry point" | Tests green in CI, doc updated, adversarial review APPROVED, reachable from the app's menu, validated on iPhone |
 | `### Success in production` | The signal that shows it works for users, and the expected noise that is not alarming; "Not applicable (<reason>)" for a library, docs, internal tooling | Thread reloads per session up, no rise in 5xx on `/thread`; a few timeouts on slow networks are expected |
 | `### Out of scope`, `### Sources` | What is not done; where the facts come from | — |
+
+**A screen, command or endpoint a client consumes ships with the entry point that exposes it** (menu item, route,
+flag, link): in the same issue, or in the same lot or batch that reaches the integration branch with it, never a later
+one. A "wire it later" issue is refused at triage, or the lot is not done.
 
 One of these sections is missing and it needs a product decision → `status: needs-decision` with the exact
 question; do not code. The issue steward ([STEWARDS](STEWARDS.md) §1) keeps the queue ready.
@@ -85,7 +89,10 @@ The harness ships no deploy or monitoring integration: what the agent reads is t
 ## 2 ter. TDD: the test first, red, then green
 
 1. **Red**: turn each acceptance criterion and each error behaviour into a test, through the real entry point; run
-   it and **see it fail for the right reason** (not a compile or import error).
+   it and **see it fail for the right reason** (not a compile or import error). Each criterion is tested **at its own
+   level**: an engine or unit test never counts for a user-path criterion. A project with no UI test target turns that
+   criterion into a named device or manual check in the definition of done, reported under "Verified" or "Watch
+   points / not tested" (item 5).
 2. **Green**: the minimal code that makes it pass; no test is weakened to pass.
 3. **Refactor**: clean up with the tests green, without changing behaviour.
 4. A bug fix starts with the test that reproduces the bug. A fixed review finding has its test (REVIEW-ROUNDS
@@ -153,7 +160,7 @@ counts the issues per status.
 
 `lesson` (proposal for the lessons table) exists only in the harness repository's own `.github/labels.local.json`.
 
-A milestone is a GitHub milestone. A lot is a `type: epic` issue with sub-issues and `LOT-NNN` in its title.
+A milestone is a GitHub milestone. A lot is a `type: epic` issue with `LOT-NNN` in its title, with sub-issues or, for a small lot, none (a single-issue lot).
 Umbrellas carry only `type: epic`, their `status:` and a priority. Add a label to the file **before** using it.
 `issue-hygiene.yml` reports (a single comment, kept up to date) the missing axis.
 
@@ -199,6 +206,7 @@ spanning several layers must be split into lots.
 - **Unblock when closing**: whoever closes a lot lists the lots that depended on it, checks that no other
   prerequisite blocks them (screenshot, ADR, decision), replaces `status: blocked` with `status: ready` and comments
   "Unblocked by #PR". Otherwise say what still blocks.
+- **Screen and entry point** reach the integration branch together (§2 bis).
 - Parallel lots that write the same section of a shared doc: create the common heading first, each lot adds only
   its sub-section (LESSONS L41).
 

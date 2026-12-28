@@ -88,9 +88,11 @@ def github(token):
     """HTTP function `http(path, method="GET", payload=None) -> JSON` (the tests inject their own)."""
     def http(path, method="GET", payload=None):
         data = None if payload is None else json.dumps(payload).encode()
-        req = urllib.request.Request(API + path, data=data, method=method, headers={
-            "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "belayline-orch-state"})
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "belayline-orch-state"}
+        if data is not None:  # urllib would send a form type, which an agent proxy refuses (415)
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return json.loads(resp.read() or b"null")
@@ -141,9 +143,10 @@ def claim_holder(comments):
 
 
 def ci_state(runs, combined):
-    """green, red, pending or none, from the check runs and the combined commit status of one sha."""
+    """green, red, pending or none, from the check runs and the combined commit status of one sha. Only the runs that
+    decide are judged, as by the merge gate: a run superseded by a later run of the same check is not (#249, #280)."""
     red = pending = False
-    for r in runs:
+    for r in flow.latest_runs(runs):
         if r.get("status") != "completed":
             pending = True
         elif r.get("conclusion") not in CI_OK:

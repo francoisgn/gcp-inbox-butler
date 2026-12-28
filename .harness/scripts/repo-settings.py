@@ -166,12 +166,12 @@ def apply(repo, actions, http):
 
 def github(token):
     def http(method, path, body=None):
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "belayline-repo-settings"}
+        if body is not None:  # urllib would send a form type, which an agent proxy refuses (415)
+            headers["Content-Type"] = "application/json"
         req = urllib.request.Request(API + path, method=method,
-                                     data=None if body is None else json.dumps(body).encode(),
-                                     headers={"Authorization": f"Bearer {token}",
-                                              "Accept": "application/vnd.github+json",
-                                              "X-GitHub-Api-Version": "2022-11-28",
-                                              "User-Agent": "belayline-repo-settings"})
+                                     data=None if body is None else json.dumps(body).encode(), headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 raw = resp.read()
@@ -193,13 +193,13 @@ def describe(a):
 def token_gate(token, file_exists, require):
     """What to do when GH_TOKEN is empty: (exit code, message), or None when the token is there.
     No settings file: nothing to apply, fine. File but no token: an error by default (#165: a green job hid
-    settings that were never applied), a warning when the project applies settings by hand (`require_token: false`)."""
+    settings that were never applied), a warning when the project applies settings by hand (`require-token: false`)."""
     if token:
         return None
     if not file_exists:
         return 0, "Settings file absent and secret REPO_ADMIN_TOKEN missing: nothing to apply."
     msg = ("Secret REPO_ADMIN_TOKEN missing: the settings file is NOT applied "
-           "(docs/ADOPTION.md §Repository settings; `require_token: false` to apply settings by hand)")
+           "(docs/ADOPTION.md §Repository settings; `require-token: false` to apply settings by hand)")
     return (1, f"::error::{msg}") if require else (0, f"::warning::{msg}")
 
 

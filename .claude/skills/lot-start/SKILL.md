@@ -56,5 +56,5 @@ the same files under `${CLAUDE_PLUGIN_ROOT}/docs/`) and the project's rules (`AG
    on the issue. Note the lessons in `LESSONS.md` that apply (project scope) and keep them in mind.
 8. Reuse the identifier in the commits (`Agent:` trailer) and the PR (`Claim: <identifier>`). Push early to a draft
    PR (`.harness/docs/CI-BUDGET.md` §2).
-9. Report in 5 lines: issues claimed, branch, plan, tier used (label or inferred), what will have to be validated on
+9. Report: issues claimed, branch, plan, tier used (label or inferred), what will have to be validated on
    the Mac.
