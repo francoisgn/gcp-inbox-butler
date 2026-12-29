@@ -203,6 +203,7 @@ LABELS = {"labels": [{"id": "INBOX", "name": "INBOX", "type": "system"},
                      {"id": "Label_1", "name": "Bills", "type": "user"}]}
 REMOTE_SAME = {"id": "f1", "criteria": {"from": "a@example.com"},
                "action": {"addLabelIds": ["Label_1"], "removeLabelIds": ["INBOX"]}}
+REMOTE_EMPTY = {"id": "f0", "criteria": {"from": "dead@example.com"}, "action": {}}
 REMOTE_OLD = {"id": "f2", "criteria": {"from": "old@example.com"}, "action": {"addLabelIds": ["STARRED"]}}
 
 
@@ -283,6 +284,63 @@ class DiffApply(unittest.TestCase):
         exported, notes = m.export()
         self.assertEqual(len(exported["rules"]), 1)
         self.assertEqual(len(notes), 3)
+
+    def test_remote_filter_without_action_is_removed(self):
+        same = cfg([rule({"from": "a@example.com"}, archive=True, labels=["Bills"])])
+        base, _ = mk(*state(REMOTE_SAME))
+        base_id = base.diff(same).id
+        no_key = {k: v for k, v in REMOTE_EMPTY.items() if k != "action"}
+        forms = [no_key, *({**REMOTE_EMPTY, "action": a} for a in (
+            None, {}, {"addLabelIds": []}, {"addLabelIds": [], "removeLabelIds": []}, {"removeLabelIds": None},
+            {"forward": ""}))]
+        for g in forms:
+            with self.subTest(action=g.get("action", "missing")):
+                m, _ = mk(*state(REMOTE_SAME, g))
+                d = m.diff(same)
+                self.assertEqual([f.id for f in d.remove], ["f0"])
+                self.assertEqual((d.add, d.skipped, d.empty()), ([], [], False))
+                self.assertNotEqual(d.id, base_id)
+                self.assertIn("- filter f0  from:dead@example.com  →  no action", d.text())
+                self.assertIn("no action", d.as_dict()["remove"][0]["filter"])
+
+    def test_apply_deletes_a_filter_without_action(self):
+        m, t = mk(*state(REMOTE_EMPTY))
+        diff_id = m.diff(cfg([])).id
+        t.queue += [*state(REMOTE_EMPTY), json_response(204, {})]
+        self.assertEqual(m.apply(cfg([]), diff_id)["filters_deleted"], ["f0"])
+        self.assertEqual([(c["method"], c["url"].rsplit("/users/me", 1)[1]) for c in t.calls if c["method"] != "GET"],
+                         [("DELETE", "/settings/filters/f0")])
+
+    def test_apply_refuses_when_the_empty_filter_gained_an_action(self):
+        m, t = mk(*state(REMOTE_EMPTY))
+        d = m.diff(cfg([]))
+        self.assertEqual([f.id for f in d.remove], ["f0"])
+        t.queue += state({**REMOTE_EMPTY, "action": {"addLabelIds": ["STARRED"]}})
+        with self.assertRaises(InboxButlerError):
+            m.apply(cfg([]), d.id)
+        self.assertTrue(all(c["method"] == "GET" for c in t.calls))
+
+    def test_only_a_truly_empty_action_is_removed(self):
+        # not understood is not empty: such a filter may be doing something useful
+        crit = {"from": "x@example.com"}
+        odd = [{"id": "g1", "criteria": crit, "action": {"newAction": "x"}},
+               {"id": "g2", "criteria": crit, "action": {"addLabelIds": [], "newAction": False}},
+               {"id": "g3", "criteria": crit, "action": {"addLabelIds": ["Label_unknown"]}},
+               {"id": "g4", "criteria": crit, "action": {"removeLabelIds": ["STARRED"]}},
+               {"id": "g5", "criteria": {"size": 100, "sizeComparison": "larger"}, "action": {}}]
+        m, _ = mk(*state(REMOTE_EMPTY, *odd))
+        d = m.diff(cfg([]))
+        self.assertEqual([f.id for f in d.remove], ["f0"])
+        self.assertEqual([n.split()[2].strip("'") for n in d.skipped], ["g1", "g2", "g3", "g4", "g5"])
+        self.assertIn("unsupported action ['newAction']", d.skipped[0])
+
+    def test_filter_without_action_is_not_exported_but_listed(self):
+        m, _ = mk(*state(REMOTE_SAME, REMOTE_EMPTY))
+        exported, notes = m.export()
+        self.assertEqual(len(exported["rules"]), 1)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("f0 not exported (no action", notes[0])
+        F.validate(exported)
 
     def test_exported_config_applies(self):
         remote = [REMOTE_SAME, {"id": "f6", "criteria": {"subject": "x y", "query": "larger:5M"},
