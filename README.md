@@ -27,8 +27,7 @@
 
 > [!IMPORTANT]
 > **Status: v0.1 complete, first real mailbox authorised on 2026-12-29** (headless host, `auth --paste`; labels read
-> through the CLI, MCP server connected). The gmailctl migration is still to do ([progress](#progress)). Not affiliated
-> with Google.
+> through the CLI, MCP server connected, filters moved from gmailctl with an empty `filters diff` afterwards). Not affiliated with Google.
 
 **TL;DR**
 
@@ -135,7 +134,7 @@ The token goes to `~/.config/inbox-butler/token.json`, created `0600`; the CLI r
 work tree or readable by others, and refuses a grant that includes full mailbox access. Paths: `--client`,
 `--token`, or `INBOX_BUTLER_HOME`, `INBOX_BUTLER_CLIENT`, `INBOX_BUTLER_TOKEN`.
 
-With `--paste`, the page the browser lands on (`localhost`) does not load: that is expected, copy its address. It holds
+With `--paste`, the page the browser lands on (`127.0.0.1`) does not load: that is expected, copy its address. It holds
 an authorisation code: paste it in the terminal only, never in a chat or an issue.
 
 ```sh
@@ -219,10 +218,11 @@ request for up to a minute.
 ### MCP server (for agents)
 
 Register `inbox-butler mcp` as a **stdio** server in the MCP client (Claude Code, or any client that starts a
-stdio server); it needs the same `auth` done once beforehand. With Claude Code, once `inbox-butler` is a command on the
-`PATH` (the alias above is not enough):
+stdio server); it needs the same `auth` done once beforehand. With Claude Code, install the
+command first (the alias above is not enough), from the clone:
 
 ```sh
+pipx install .
 claude mcp add --scope user inbox-butler -- inbox-butler mcp
 claude mcp get inbox-butler        # Status: Connected (says nothing about the token: run `inbox-butler labels`)
 ```
