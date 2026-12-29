@@ -26,8 +26,8 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: v0.1 complete, not yet used on a real mailbox.** Every step is in review; the first real OAuth
-> authorisation and the gmailctl migration are done by the operator ([progress](#progress)). Not affiliated with Google.
+> **Status: v0.1 complete, first real mailbox authorised on 2026-12-29** (headless host, `auth --paste`; labels read
+> through the CLI, MCP server connected, filters moved from gmailctl with an empty `filters diff` afterwards). Not affiliated with Google.
 
 **TL;DR**
 
@@ -134,9 +134,26 @@ The token goes to `~/.config/inbox-butler/token.json`, created `0600`; the CLI r
 work tree or readable by others, and refuses a grant that includes full mailbox access. Paths: `--client`,
 `--token`, or `INBOX_BUTLER_HOME`, `INBOX_BUTLER_CLIENT`, `INBOX_BUTLER_TOKEN`.
 
+With `--paste`, the page the browser lands on (`127.0.0.1`) does not load: that is expected, copy its address. It holds
+an authorisation code: paste it in the terminal only, never in a chat or an issue.
+
 ```sh
 PYTHONPATH=src python3 -m inbox_butler guard-check POST messages/send   # refused (exit 3), nothing sent
 ```
+
+### Keep, renew or revoke the access
+
+| File | Back it up? | If it is lost |
+|---|---|---|
+| `credentials.json` (OAuth client) | yes, in a password manager or keychain | create a new client in the Google Cloud project, then `auth` |
+| `token.json` (your grant) | no: a copy opens the mailbox to whoever finds it | run `auth` again |
+
+Exit code 4 means that the token no longer works: run `auth` again. Usual reasons
+([Google: refresh token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)): access
+revoked, Google password changed (the token has Gmail scopes), six months without use, or an **External** consent screen
+left in **Testing**, whose tokens last 7 days: publish the app (**In production**) for a lasting token.
+
+To cut the access, remove the app in your Google Account. Another tool on the same OAuth client may lose its access too.
 
 ### Read
 
@@ -201,7 +218,14 @@ request for up to a minute.
 ### MCP server (for agents)
 
 Register `inbox-butler mcp` as a **stdio** server in the MCP client (Claude Code, or any client that starts a
-stdio server); it needs the same `auth` done once beforehand.
+stdio server); it needs the same `auth` done once beforehand. With Claude Code, install the
+command first (the alias above is not enough), from the clone:
+
+```sh
+pipx install .
+claude mcp add --scope user inbox-butler -- inbox-butler mcp
+claude mcp get inbox-butler        # Status: Connected (says nothing about the token: run `inbox-butler labels`)
+```
 
 14 tools, sorted, each with a strict input schema (unknown fields refused) and read-only / destructive hints:
 `gmail_search` (with `nextPageToken`), `gmail_read_message`, `gmail_read_thread`, `gmail_get_attachment`,
