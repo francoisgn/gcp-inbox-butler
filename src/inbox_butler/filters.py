@@ -416,7 +416,7 @@ class Filter:
         for name in ("category", "label", "forward"):
             if getattr(a, name):
                 flags.append(f"{name} {getattr(a, name)}")
-        return f"{self.criteria.search()}  →  {', '.join(flags)}"
+        return f"{self.criteria.search()}  →  {', '.join(flags) or 'no action'}"
 
 
 def _actions(a: dict) -> list[Actions]:
@@ -492,9 +492,12 @@ def to_api(f: Filter, name_to_id: dict[str, str]) -> dict:
 
 
 _UNSUPPORTED_CRITERIA = ("excludeChats", "size", "sizeComparison")
+_API_ACTION_KEYS = {"addLabelIds", "removeLabelIds", "forward"}
 
 
 def from_api(g: dict, id_to_name: dict[str, str]) -> Filter:
+    """A filter with no action at all is imported with empty `actions` (it does nothing, so the diff may remove it);
+    one this format cannot express raises, because it may be doing something useful."""
     crit, act = g.get("criteria") or {}, g.get("action") or {}
     where = f"remote filter {g.get('id')!r} ({json.dumps(crit, sort_keys=True)})"
     bad = [k for k in _UNSUPPORTED_CRITERIA if crit.get(k)]
@@ -527,8 +530,9 @@ def from_api(g: dict, id_to_name: dict[str, str]) -> Filter:
     if act.get("forward"):
         kw["forward"] = act["forward"]
     actions = Actions(**kw)
-    if actions.empty():
-        raise InboxButlerError(f"{where}: empty or unsupported action")
+    unknown = sorted(set(act) - _API_ACTION_KEYS)
+    if actions.empty() and unknown:
+        raise InboxButlerError(f"{where}: unsupported action {unknown}")
     return Filter(Criteria(crit.get("from") or "", crit.get("to") or "", crit.get("subject") or "", " ".join(query)),
                   actions, id=g.get("id") or "")
 
@@ -639,6 +643,9 @@ class FilterManager:
         notes = [f"not exported: {n}" for n in notes]
         rules = []
         for f in remote:
+            if f.actions.empty():
+                notes.append(f"remote filter {f.id} not exported (no action, not expressible here): {f.describe()}")
+                continue
             if f.actions.delete or f.actions.forward:
                 notes.append(f"remote filter {f.id} not exported (trash or forward, refused here): {f.describe()}")
                 continue
